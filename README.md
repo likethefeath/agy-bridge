@@ -2,7 +2,10 @@
 
 Bridge lokal untuk **Antigravity IDE** dan **Antigravity Desktop App**: menerima request Gemini/CloudCode di `127.0.0.1:50999`, mengonversinya ke format OpenAI `chat/completions`, dan meneruskannya ke **endpoint OpenAI-compatible mana pun dengan API key kamu sendiri**.
 
-Tidak berafiliasi dengan Google atau penyedia layanan pihak ketiga mana pun. Gunakan dengan akun dan API key milikmu sendiri, atas risiko sendiri, sesuai ketentuan layanan yang berlaku.
+Tidak berafiliasi dengan Google atau penyedia layanan pihak ketiga mana pun.
+
+> **⚠️ Use at Your Own Risk (Risiko Ditanggung Pengguna):**
+> Perangkat lunak ini disediakan sebagaimana adanya (*as-is*) tanpa jaminan apa pun, **termasuk tidak menjamin akun kamu tidak akan terkena pembatasan, suspend, atau ban**. Gunakan dengan akun dan API key milikmu sendiri, atas risiko sendiri, sesuai ketentuan layanan yang berlaku.
 
 ## Pilih Panduan
 
