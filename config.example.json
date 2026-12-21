@@ -1,0 +1,11 @@
+{
+  "host": "127.0.0.1",
+  "port": 50999,
+  "baseUrl": "https://example.com/v1",
+  "apiKey": "ISI_API_KEY_KAMU",
+  "defaultModel": "nama-model-di-endpoint-kamu",
+  "modelMap": {
+    "MODEL_PLACEHOLDER_M408": "nama-model-di-endpoint-kamu"
+  },
+  "debug": false
+}

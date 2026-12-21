@@ -1,0 +1,25 @@
+{
+  "name": "ag-bridge",
+  "version": "0.1.0",
+  "description": "Clean-room Antigravity bridge: Gemini/CloudCode <-> any OpenAI-compatible endpoint with your own API key",
+  "type": "module",
+  "bin": {
+    "ag-bridge": "src/server.js"
+  },
+  "scripts": {
+    "start": "node src/server.js",
+    "test": "node test/mock-test.mjs && node test/ui-test.mjs && node test/app-patch-test.mjs",
+    "setup": "node scripts/setup-antigravity.mjs",
+    "unsetup": "node scripts/setup-antigravity.mjs --remove",
+    "patch-app": "node scripts/patch-antigravity-app.mjs",
+    "unpatch-app": "node scripts/patch-antigravity-app.mjs --remove",
+    "build:exe": "node scripts/build-desktop-exe.mjs",
+    "build:exe:web": "node scripts/build-exe.mjs",
+    "build:exe:linux": "node scripts/build-exe.mjs --platform linux",
+    "test:exe": "node test/desktop-exe-test.mjs"
+  },
+  "engines": {
+    "node": ">=18"
+  },
+  "license": "MIT"
+}

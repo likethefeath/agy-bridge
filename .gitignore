@@ -1,0 +1,6 @@
+config.json
+last_payload.json
+node_modules/
+*.log
+dist/
+desktop/target/
