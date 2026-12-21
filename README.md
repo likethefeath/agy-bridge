@@ -4,7 +4,8 @@ Bridge lokal untuk **Antigravity IDE** dan **Antigravity Desktop App**: menerima
 
 Tidak berafiliasi dengan Google atau penyedia layanan pihak ketiga mana pun.
 
-> **⚠️ Use at Your Own Risk (Risiko Ditanggung Pengguna):**
+> [!CAUTION]
+> **Use at Your Own Risk (Risiko Ditanggung Pengguna):**
 > Perangkat lunak ini disediakan sebagaimana adanya (*as-is*) tanpa jaminan apa pun, **termasuk tidak menjamin akun kamu tidak akan terkena pembatasan, suspend, atau ban**. Gunakan dengan akun dan API key milikmu sendiri, atas risiko sendiri, sesuai ketentuan layanan yang berlaku.
 
 ## Pilih Panduan
