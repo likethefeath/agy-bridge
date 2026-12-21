@@ -1,4 +1,4 @@
-# AG Bridge
+# AGY Bridge
 
 Bridge lokal untuk **Antigravity IDE** dan **Antigravity Desktop App**: menerima request Gemini/CloudCode di `127.0.0.1:50999`, mengonversinya ke format OpenAI `chat/completions`, dan meneruskannya ke **endpoint OpenAI-compatible mana pun dengan API key kamu sendiri**.
 
