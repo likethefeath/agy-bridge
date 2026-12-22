@@ -14,6 +14,53 @@ use crate::antigravity::OpResultItem;
 
 pub const ORIGINAL_ENDPOINT: &str = "https://daily-cloudcode-pa.googleapis.com";
 pub const BACKUP_SUFFIX: &str = ".ag-bridge-backup";
+pub const MAX_ASAR_BYTES: u64 = 512 * 1024 * 1024;
+
+fn is_win_reserved_device_name(name: &str) -> bool {
+    let stem = name.split('.').next().unwrap_or("").to_ascii_lowercase();
+    matches!(
+        stem.as_str(),
+        "con" | "prn" | "aux" | "nul"
+            | "com1" | "com2" | "com3" | "com4" | "com5" | "com6" | "com7" | "com8" | "com9"
+            | "lpt1" | "lpt2" | "lpt3" | "lpt4" | "lpt5" | "lpt6" | "lpt7" | "lpt8" | "lpt9"
+    )
+}
+
+pub fn validate_app_asar_path(raw: &str) -> Result<PathBuf, String> {
+    let trimmed = raw.trim();
+    if trimmed.is_empty() {
+        return Err("Path app.asar kosong.".to_string());
+    }
+    if trimmed.chars().any(|c| c.is_control()) {
+        return Err("Path app.asar mengandung karakter tidak valid.".to_string());
+    }
+    if trimmed.starts_with(r"\\.\") || trimmed.starts_with(r"\\?\") {
+        return Err("Path perangkat Windows tidak diizinkan untuk app.asar.".to_string());
+    }
+    let path = PathBuf::from(trimmed);
+    let fname = path
+        .file_name()
+        .and_then(|s| s.to_str())
+        .unwrap_or("");
+    if is_win_reserved_device_name(fname) || !fname.eq_ignore_ascii_case("app.asar") {
+        return Err("Path harus mengarah ke file bernama app.asar.".to_string());
+    }
+    if let Ok(meta) = fs::symlink_metadata(&path) {
+        if !meta.is_file() {
+            return Err("Path app.asar harus berupa file reguler (bukan symlink atau direktori).".to_string());
+        }
+        if meta.len() > MAX_ASAR_BYTES {
+            return Err("Ukuran file app.asar melebihi batas aman (512 MB).".to_string());
+        }
+    }
+    Ok(path)
+}
+
+fn is_safe_existing_asar(path: &Path) -> bool {
+    fs::symlink_metadata(path)
+        .map(|m| m.is_file() && m.len() <= MAX_ASAR_BYTES)
+        .unwrap_or(false)
+}
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct AppFileStatus {
@@ -320,19 +367,23 @@ pub fn app_status(port: u16, manual_path: Option<&str>) -> AppStatus {
         if !path.exists() {
             continue;
         }
-        let state = match fs::read(&path) {
-            Ok(buf) => {
-                if !padded.is_empty() && !find_all_bytes(&buf, padded.as_bytes()).is_empty() {
-                    "patched"
-                } else if !find_all_bytes(&buf, ORIGINAL_ENDPOINT.as_bytes()).is_empty() {
-                    "original"
-                } else if !find_patched_endpoints(&buf).is_empty() {
-                    "patched-other-port"
-                } else {
-                    "unknown"
+        let state = if !is_safe_existing_asar(&path) {
+            "unreadable"
+        } else {
+            match fs::read(&path) {
+                Ok(buf) => {
+                    if !padded.is_empty() && !find_all_bytes(&buf, padded.as_bytes()).is_empty() {
+                        "patched"
+                    } else if !find_all_bytes(&buf, ORIGINAL_ENDPOINT.as_bytes()).is_empty() {
+                        "original"
+                    } else if !find_patched_endpoints(&buf).is_empty() {
+                        "patched-other-port"
+                    } else {
+                        "unknown"
+                    }
                 }
+                Err(_) => "unreadable",
             }
-            Err(_) => "unreadable",
         };
         let file_str = path.to_string_lossy().into_owned();
         let backup = PathBuf::from(format!("{file_str}{BACKUP_SUFFIX}")).exists();
@@ -383,6 +434,14 @@ pub fn set_antigravity_app(port: u16, connect: bool, manual_path: Option<&str>) 
             continue;
         }
         let file_str = path.to_string_lossy().into_owned();
+        if let Err(e) = validate_app_asar_path(&file_str) {
+            results.push(OpResultItem {
+                file: file_str,
+                ok: false,
+                message: e,
+            });
+            continue;
+        }
         let backup = PathBuf::from(format!("{file_str}{BACKUP_SUFFIX}"));
         let current = match fs::read(&path) {
             Ok(b) => b,

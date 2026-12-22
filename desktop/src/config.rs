@@ -1,5 +1,6 @@
 use std::collections::{BTreeMap, VecDeque};
 use std::fs;
+use std::net::IpAddr;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicI64, Ordering};
 use std::sync::RwLock;
@@ -136,6 +137,104 @@ pub fn validate_base_url(v: &str) -> Result<String, String> {
         return Err("Base URL harus memiliki host yang valid.".to_string());
     }
     Ok(cleaned)
+}
+
+pub fn allow_non_loopback() -> bool {
+    std::env::var("BRIDGE_ALLOW_NON_LOOPBACK").ok().as_deref() == Some("1")
+}
+
+pub fn is_loopback_host(host: &str) -> bool {
+    let trimmed = host.trim().trim_start_matches('[').trim_end_matches(']');
+    if trimmed.eq_ignore_ascii_case("localhost") {
+        return true;
+    }
+    trimmed
+        .parse::<IpAddr>()
+        .map(|ip| ip.is_loopback())
+        .unwrap_or(false)
+}
+
+pub fn url_origin(v: &str) -> Option<String> {
+    let cleaned = clean_base_url(v);
+    if cleaned.is_empty() {
+        return None;
+    }
+    let parsed = Url::parse(&cleaned).ok()?;
+    if parsed.scheme() != "http" && parsed.scheme() != "https" {
+        return None;
+    }
+    parsed.host_str()?;
+    Some(parsed.origin().ascii_serialization().to_ascii_lowercase())
+}
+
+pub fn same_url_origin(a: &str, b: &str) -> bool {
+    matches!((url_origin(a), url_origin(b)), (Some(oa), Some(ob)) if oa == ob)
+}
+
+pub fn resolve_api_key_for_target(
+    target_base_url: &str,
+    provided_api_key: &str,
+    clear_api_key: bool,
+    saved_base_url: &str,
+    saved_api_key: &str,
+) -> Result<String, String> {
+    let provided = clean_api_key(provided_api_key);
+    if !provided.is_empty() {
+        return Ok(provided);
+    }
+    if clear_api_key {
+        return Ok(String::new());
+    }
+    if saved_api_key.is_empty() {
+        return Ok(String::new());
+    }
+    if !saved_base_url.is_empty() && same_url_origin(target_base_url, saved_base_url) {
+        return Ok(saved_api_key.to_string());
+    }
+    let old_origin = url_origin(saved_base_url).unwrap_or_else(|| "(belum diatur)".to_string());
+    let new_origin = url_origin(target_base_url).unwrap_or_else(|| target_base_url.to_string());
+    Err(format!(
+        "Host Base URL berubah ({old_origin} -> {new_origin}). Demi keamanan, API key tersimpan tidak akan dikirim ke host berbeda. Masukkan API key baru untuk host ini, atau aktifkan opsi tanpa API key."
+    ))
+}
+
+pub fn generate_random_token() -> String {
+    let mut buf = [0u8; 24];
+    getrandom::fill(&mut buf).expect("OS CSPRNG tidak tersedia");
+    hex::encode(buf)
+}
+
+pub fn constant_time_eq(a: &[u8], b: &[u8]) -> bool {
+    if a.len() != b.len() {
+        return false;
+    }
+    let mut diff = 0u8;
+    for (&x, &y) in a.iter().zip(b.iter()) {
+        diff |= x ^ y;
+    }
+    diff == 0
+}
+
+pub fn is_allowed_redirect_target(orig: &Url, next: &Url) -> bool {
+    if next.scheme() != "http" && next.scheme() != "https" {
+        return false;
+    }
+    if orig.scheme() == "https" && next.scheme() != "https" {
+        return false;
+    }
+    let orig_host = orig.host_str().map(str::to_ascii_lowercase);
+    let next_host = next.host_str().map(str::to_ascii_lowercase);
+    if orig_host.is_none() || orig_host != next_host {
+        return false;
+    }
+    if orig.port_or_known_default() == next.port_or_known_default() {
+        return true;
+    }
+    // Allow standard http (80) -> https (443) upgrade on the same host.
+    orig.scheme() == "http"
+        && next.scheme() == "https"
+        && orig.port_or_known_default() == Some(80)
+        && next.port_or_known_default() == Some(443)
 }
 
 pub fn validate_model_id(m: &str) -> Result<(), String> {
@@ -301,10 +400,20 @@ pub fn save_config(config_file: &Path, cfg: &Config) -> Result<(), String> {
         + "\n";
     let tmp = config_file.with_extension("json.tmp");
     fs::write(&tmp, &json).map_err(|e| format!("Gagal menulis config sementara: {e}"))?;
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        let _ = fs::set_permissions(&tmp, fs::Permissions::from_mode(0o600));
+    }
     if let Err(rename_err) = fs::rename(&tmp, config_file) {
         let _ = fs::remove_file(&tmp);
         fs::write(config_file, &json)
             .map_err(|e| format!("Gagal menyimpan config ({rename_err}): {e}"))?;
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            let _ = fs::set_permissions(config_file, fs::Permissions::from_mode(0o600));
+        }
     }
     Ok(())
 }
@@ -332,14 +441,40 @@ pub struct AppState {
     pub http_client: reqwest::Client,
     pub server_error: RwLock<Option<String>>,
     pub server_ready: RwLock<bool>,
+    pub admin_api_enabled: bool,
+    pub admin_token: Option<String>,
+    pub allow_non_loopback: bool,
 }
 
 impl AppState {
-    pub fn new(exe_dir: PathBuf, config_file: PathBuf, cfg: Config) -> Self {
+    pub fn new(
+        exe_dir: PathBuf,
+        config_file: PathBuf,
+        cfg: Config,
+        admin_api_enabled: bool,
+        admin_token: Option<String>,
+        allow_non_loopback: bool,
+    ) -> Self {
+        let redirect_policy = reqwest::redirect::Policy::custom(|attempt| {
+            if attempt.previous().len() >= 3 {
+                return attempt.error("terlalu banyak redirect dari upstream");
+            }
+            if let Some(orig) = attempt.previous().first() {
+                if is_allowed_redirect_target(orig, attempt.url()) {
+                    return attempt.follow();
+                }
+                let dest = attempt.url().origin().ascii_serialization();
+                return attempt.error(format!(
+                    "redirect lintas host ke {dest} diblokir demi keamanan — gunakan URL tujuan langsung di Base URL"
+                ));
+            }
+            attempt.stop()
+        });
         let http_client = reqwest::Client::builder()
             .connect_timeout(Duration::from_secs(20))
             .tcp_keepalive(Duration::from_secs(20))
             .pool_idle_timeout(Duration::from_secs(4))
+            .redirect(redirect_policy)
             .build()
             .unwrap_or_else(|_| reqwest::Client::new());
         Self {
@@ -351,6 +486,9 @@ impl AppState {
             http_client,
             server_error: RwLock::new(None),
             server_ready: RwLock::new(false),
+            admin_api_enabled,
+            admin_token,
+            allow_non_loopback,
         }
     }
 
@@ -440,5 +578,61 @@ mod tests {
         assert_eq!(cfg.resolve_model(Some("models/MODEL_PLACEHOLDER_M408")), "neon-target");
         assert_eq!(cfg.resolve_model(Some("gemini-4-neon-xhigh")), "neon-target");
         assert_eq!(cfg.resolve_model(Some("MODEL_PLACEHOLDER_M409")), "fallback-model");
+    }
+
+    #[test]
+    fn blocks_saved_api_key_on_host_change() {
+        let same = resolve_api_key_for_target(
+            "https://api.example.com/v2",
+            "",
+            false,
+            "https://api.example.com/v1",
+            "sk-secret",
+        );
+        assert_eq!(same.unwrap(), "sk-secret");
+
+        let cross = resolve_api_key_for_target(
+            "https://evil.example.net/v1",
+            "",
+            false,
+            "https://api.example.com/v1",
+            "sk-secret",
+        );
+        assert!(cross.is_err());
+
+        let cleared = resolve_api_key_for_target(
+            "http://127.0.0.1:11434/v1",
+            "",
+            true,
+            "https://api.example.com/v1",
+            "sk-secret",
+        );
+        assert_eq!(cleared.unwrap(), "");
+
+        let explicit = resolve_api_key_for_target(
+            "https://other.example.net/v1",
+            "Bearer sk-new",
+            false,
+            "https://api.example.com/v1",
+            "sk-secret",
+        );
+        assert_eq!(explicit.unwrap(), "sk-new");
+    }
+
+    #[test]
+    fn validates_loopback_and_redirects() {
+        assert!(is_loopback_host("127.0.0.1"));
+        assert!(is_loopback_host("localhost"));
+        assert!(is_loopback_host("::1"));
+        assert!(is_loopback_host("[::1]"));
+        assert!(!is_loopback_host("0.0.0.0"));
+        assert!(!is_loopback_host("192.168.1.5"));
+
+        let u_http = Url::parse("http://api.example.com/v1/models").unwrap();
+        let u_https = Url::parse("https://api.example.com/v1/models").unwrap();
+        let u_evil = Url::parse("https://evil.com/v1/models").unwrap();
+        assert!(is_allowed_redirect_target(&u_http, &u_https));
+        assert!(!is_allowed_redirect_target(&u_https, &u_http));
+        assert!(!is_allowed_redirect_target(&u_https, &u_evil));
     }
 }

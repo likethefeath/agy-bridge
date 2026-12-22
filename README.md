@@ -2,7 +2,7 @@
 
 Bridge lokal untuk **Antigravity IDE** dan **Antigravity Desktop App**: menerima request Gemini/CloudCode di `127.0.0.1:50999`, mengonversinya ke format OpenAI `chat/completions`, dan meneruskannya ke **endpoint OpenAI-compatible mana pun dengan API key kamu sendiri**.
 
-Tidak berafiliasi dengan Google atau penyedia layanan pihak ketiga mana pun.
+Tidak berafiliasi dengan Google atau penyedia layanan pihak ketiga mana pun. Gunakan dengan akun dan API key milikmu sendiri, atas risiko sendiri, sesuai ketentuan layanan yang berlaku.
 
 > [!CAUTION]
 > **Use at Your Own Risk (Risiko Ditanggung Pengguna):**
@@ -20,9 +20,9 @@ Tidak berafiliasi dengan Google atau penyedia layanan pihak ketiga mana pun.
 Cukup **1 file** portabel (`ag-bridge.exe`). Tidak perlu install, tidak butuh Node.js/Rust/Python, tidak ada jendela terminal hitam, dan tidak membuka browser.
 
 ### Download
-- **Halaman Release (v0.2.0):** https://github.com/likethefeath/agy-bridge/releases/tag/v0.2.0
-- **Direct download `ag-bridge.exe`:** https://github.com/likethefeath/agy-bridge/releases/download/v0.2.0/ag-bridge.exe
-- **Checksum `ag-bridge.exe.sha256`:** https://github.com/likethefeath/agy-bridge/releases/download/v0.2.0/ag-bridge.exe.sha256
+- **Halaman Release (v0.2.2):** https://github.com/likethefeath/agy-bridge/releases/tag/v0.2.2
+- **Direct download `ag-bridge.exe`:** https://github.com/likethefeath/agy-bridge/releases/download/v0.2.2/ag-bridge.exe
+- **Checksum `ag-bridge.exe.sha256`:** https://github.com/likethefeath/agy-bridge/releases/download/v0.2.2/ag-bridge.exe.sha256
 
 ### Kebutuhan
 - **Windows 10 / 11 (64-bit)**
@@ -32,7 +32,7 @@ Cukup **1 file** portabel (`ag-bridge.exe`). Tidak perlu install, tidak butuh No
 ### Langkah pakai
 
 1. **Jalankan `ag-bridge.exe`**
-   Taruh `ag-bridge.exe` di folder mana pun (misalnya Desktop atau `C:\Tools\AG Bridge`), lalu dobel klik.
+   Taruh `ag-bridge.exe` di folder mana pun (misalnya Desktop atau `C:\Tools\AGY Bridge`), lalu dobel klik.
    - Jika muncul peringatan **Windows SmartScreen** (exe belum bertanda tangan sertifikat), klik **More info → Run anyway**.
    - Jika dibuka dua kali, jendela yang sudah berjalan otomatis difokuskan kembali (*single-instance*).
 
@@ -119,25 +119,19 @@ Cocok kalau kamu ingin menjalankan langsung dari source code, melakukan modifika
    - **macOS:** dobel klik `start.command`
    - **Linux:** jalankan `start.sh`
    Browser otomatis terbuka ke `http://127.0.0.1:50999/`.
-2. **Kartu 1 — Endpoint & API Key**:
-   - Isi **Base URL** endpoint kamu dan **API Key**.
-   - Klik **Tes Koneksi** untuk memuat daftar model ke kolom **Model** (ketik untuk memfilter).
-   - Klik **Tes Chat Nyata** untuk memastikan model benar-benar membalas.
+2. **Tab `Utama` — Endpoint, API Key & Koneksi**:
+   - Isi **Base URL** endpoint kamu dan **API Key** (klik **Lihat** untuk mengecek isian).
+   - Klik **Tes Koneksi** untuk memuat daftar model ke combobox searchable **Model Default** (ketik untuk memfilter).
+   - Klik **Tes Chat Nyata** untuk memastikan model benar-benar membalas (timeout 120 detik + detail error asli + fallback SSE/reasoning).
    - Klik **Simpan**.
-3. **Kartu 2 — Pemetaan Model per Pilihan Antigravity (opsional)**:
+   - Klik **Hubungkan ke Antigravity IDE** (menyetel `jetski.cloudCodeUrl` di `settings.json` dan env User `CLOUD_CODE_URL` di Windows), tutup total semua jendela IDE, lalu klik **Buka Antigravity IDE** (atau klik **Buka Antigravity App** untuk desktop app). Klik **Putuskan** untuk kembali ke standar Google.
+3. **Tab `Mapping` — Pemetaan Model per Pilihan Antigravity (opsional)**:
    - Pilih model endpoint untuk tiap slot dropdown (Gemini Neon Extra High, Gemini Carbon Medium, Gemini Helium Medium, Gemini Hydrogen Medium, Orchestrator Gemini Neon Extra High, Claude Opus 5.5 Medium, Claude Sonnet 5.5 Medium).
-   - Kosongkan untuk mengikuti model default, lalu klik **Simpan Pemetaan**.
-   - Di dropdown Antigravity, model tujuan tampil di depan diikuti nama bawaan, mis. `nama-model (Gemini Hydrogen Medium)`.
-4. **Kartu 3 — Hubungkan ke Antigravity IDE**:
-   - Klik **Hubungkan ke Antigravity IDE** (menyetel `jetski.cloudCodeUrl` di `settings.json` dan env User `CLOUD_CODE_URL` di Windows).
-   - Tutup total semua jendela IDE lalu klik **Buka Antigravity IDE** (atau buka ulang manual).
-   - Klik **Putuskan** untuk kembali ke standar Google.
-5. **Kartu 4 — Hubungkan ke Antigravity App (desktop)**:
-   - Tutup Antigravity App terlebih dahulu.
-   - Kosongkan path `app.asar` untuk deteksi otomatis, atau isi path manual.
-   - Klik **Hubungkan ke Antigravity App** (backup dibuat otomatis), lalu buka lagi App-nya.
-   - Klik **Putuskan App** untuk memulihkan `app.asar` asli.
-6. **Kartu Aktivitas Request Terakhir**: memantau status HTTP, latensi, dan error dari request chat yang masuk.
+   - Kosongkan (atau klik **Kosongkan Semua**) untuk mengikuti model default, lalu klik **Simpan Pemetaan**.
+   - Di dropdown Antigravity, model tujuan tampil di depan diikuti nama bawaan, mis. `nama-model (Gemini Neon)`; klik ikon **Refresh (`↻`)** di dropdown Model IDE atau restart IDE agar nama barunya langsung muncul.
+4. **Tab `App & Log` — Antigravity App (desktop), Info Sistem & Log Request**:
+   - Tutup Antigravity App terlebih dahulu, kosongkan path `app.asar` untuk deteksi otomatis (atau isi manual), klik **Hubungkan ke Antigravity App** (backup dibuat otomatis), lalu buka lagi App-nya. Klik **Putuskan App** untuk memulihkan `app.asar` asli.
+   - Pantau status sistem, lokasi `config.json`, serta log request terakhir (status HTTP, latensi, dan error).
 
 Jendela launcher harus tetap terbuka selama bridge dipakai; tutup jendela itu untuk menghentikan bridge.
 
@@ -193,7 +187,7 @@ npm run build:exe:linux    # Binary Linux dari Node lokal (smoke test)
 
 ### Bagaimana usage dihitung?
 - Semua request chat/agent (`streamGenerateContent` & `generateContent`) dikirim **100% ke endpoint kamu sendiri** — memotong kuota endpoint kamu, **bukan** kuota bawaan Antigravity.
-- Pada versi Rust (`ag-bridge.exe`), metadata akun & daftar dropdown model (`loadCodeAssist`, `fetchAvailableModels`, `fetchUserInfo`, `fetchAdminControls`, `listExperiments`) diambil dari Google CloudCode agar struktur dropdown model dan login Google tetap utuh (0 token chat), lalu nama tiap model di dropdown ditulis ulang sebagai `<model-target> (<nama asli>)`.
+- Baik pada versi Rust (`ag-bridge.exe` `v0.2.2`) maupun versi JavaScript / Web (`v0.1.2`), metadata akun & daftar dropdown model (`loadCodeAssist`, `fetchAvailableModels`, `fetchUserInfo`, `fetchAdminControls`, `listExperiments`) disinkronkan dari Google CloudCode agar struktur dropdown model (`models` + `groupedModels`) dan login Google tetap utuh (0 token chat), lalu nama tiap grup & model di dropdown ditulis ulang sebagai `<model-target> (<nama asli>)`.
 
 ### Troubleshooting
 - **Daftar model Antigravity menampilkan `No models available`**:
@@ -205,7 +199,7 @@ npm run build:exe:linux    # Binary Linux dari Node lokal (smoke test)
 - **Update Antigravity Desktop App menimpa patch**:
   Setiap update App akan mengganti `resources/app.asar`. Tutup App lalu klik **Hubungkan App** lagi.
 - **Exe gagal jalan / crash**:
-  Cek file log `%APPDATA%\AG Bridge\crash.log`.
+  Cek file log `%APPDATA%\AGY Bridge\crash.log`.
 - **Memindahkan `ag-bridge.exe` ke folder lain**:
   Pindahkan juga file `config.json` di sebelahnya kalau mau pengaturan & API key ikut terbawa. **Jangan bagikan `config.json`** saat mengirim exe ke orang lain.
 
@@ -218,8 +212,13 @@ npm run build:exe:linux    # Binary Linux dari Node lokal (smoke test)
 - Auto-retry saat upstream menolak parameter opsional (`max_tokens` besar / `stream_options`).
 - Fallback parse untuk upstream yang membalas `application/json` saat diminta streaming.
 - Debug payload: jalankan dengan `AGY_DEBUG_PAYLOAD=1` untuk menyimpan request terakhir ke `last_payload.json` (berisi isi chat; jangan dibagikan).
-- Listener hanya bind ke loopback (`127.0.0.1`) tanpa autentikasi; jangan expose port ini ke jaringan publik.
-- API key disimpan plaintext di `config.json` lokalmu; jaga file itu.
+- Listener hanya bind ke loopback (`127.0.0.1`) dan menolak host non-loopback kecuali disetel `BRIDGE_ALLOW_NON_LOOPBACK=1`; jangan expose port ini ke jaringan publik.
+- Endpoint admin HTTP `/api/*`:
+  - **Versi Rust Desktop (`ag-bridge.exe`)**: dinonaktifkan secara default (GUI berkomunikasi langsung in-process); hanya aktif jika dijalankan dengan flag `--admin-api` (atau `BRIDGE_ENABLE_ADMIN_API=1`) + token header `X-Bridge-Token`.
+  - **Versi JS / Web (`src/server.js`)**: dilindungi token sesi acak (`X-Bridge-Token`), validasi ketat header `Host`, `Origin`, `Sec-Fetch-Site`, `Content-Type: application/json`, anti-framing (`X-Frame-Options: DENY`), dan batas ukuran body (256 KB untuk `/api/*`, 64 MB untuk proxy/chat).
+- Proteksi lintas host: API key tersimpan **tidak pernah** dikirim otomatis ke `baseUrl` dengan host/origin berbeda (baik di server maupun UI); redirect HTTP lintas host dari upstream juga diblokir.
+- `GET /health` hanya mengembalikan status ringkas `{ ok, status, service, version }` tanpa membocorkan `baseUrl`, path lokal, atau log request.
+- API key disimpan plaintext di `config.json` lokalmu (mode `0600` di POSIX); jaga file itu.
 
 ## Struktur
 

@@ -72,6 +72,7 @@ const bridge = spawn(process.execPath, ["src/server.js"], {
     BRIDGE_BASE_URL: "http://127.0.0.1:18099/v1",
     BRIDGE_API_KEY: "test-key",
     BRIDGE_MODEL: "mock-model",
+    BRIDGE_ADMIN_TOKEN: "mock-test-admin-token",
     BRIDGE_SKIP_ENV_SYNC: "1",
     BRIDGE_NO_OPEN_BROWSER: "1",
   },
@@ -123,7 +124,11 @@ check("non-stream usage", j2.usageMetadata?.totalTokenCount === 14);
 
 const r3 = await fetch("http://127.0.0.1:15099/health");
 const h3 = await r3.json();
-check("health + recentRequests", h3.ok === true && Array.isArray(h3.recentRequests) && h3.recentRequests.length >= 2);
+check("health slim without sensitive fields", h3.ok === true && h3.status === "ok" && !("baseUrl" in h3) && !("recentRequests" in h3));
+
+const r3s = await fetch("http://127.0.0.1:15099/api/status", { headers: { "x-bridge-token": "mock-test-admin-token" } });
+const s3 = await r3s.json();
+check("authenticated /api/status has recentRequests", r3s.status === 200 && Array.isArray(s3.recentRequests) && s3.recentRequests.length >= 2);
 
 // Regression: thought parts skipped, uppercase schema normalized, FIFO tool_call_id matching,
 // role=model functionResponse, missing delta on finish, choices:[] usage

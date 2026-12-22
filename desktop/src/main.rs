@@ -11,7 +11,10 @@ use std::fs;
 use std::path::PathBuf;
 use std::sync::Arc;
 
-use config::{detect_exe_dir, load_config, resolve_config_path, AppState, APP_VERSION};
+use config::{
+    allow_non_loopback, detect_exe_dir, generate_random_token, is_loopback_host, load_config,
+    resolve_config_path, AppState, APP_VERSION,
+};
 use eframe::egui;
 
 const ICON_RGBA_64: &[u8] = include_bytes!("../assets/icon_64.rgba");
@@ -20,7 +23,7 @@ fn crash_log_path() -> PathBuf {
     let base = std::env::var_os("APPDATA")
         .map(PathBuf::from)
         .unwrap_or_else(detect_exe_dir);
-    base.join("AG Bridge").join("crash.log")
+    base.join("AGY Bridge").join("crash.log")
 }
 
 fn install_panic_hook() {
@@ -30,7 +33,7 @@ fn install_panic_hook() {
             let _ = fs::create_dir_all(parent);
         }
         let ts = chrono::Utc::now().to_rfc3339();
-        let entry = format!("[{ts}] AG Bridge v{APP_VERSION} panic: {info}\n");
+        let entry = format!("[{ts}] AGY Bridge v{APP_VERSION} panic: {info}\n");
         let _ = fs::OpenOptions::new()
             .create(true)
             .append(true)
@@ -98,8 +101,20 @@ fn main() {
     let args: Vec<String> = std::env::args().collect();
     let headless = args.iter().any(|a| a == "--headless")
         || std::env::var("BRIDGE_HEADLESS").ok().as_deref() == Some("1");
+    let admin_api_enabled = args.iter().any(|a| a == "--admin-api")
+        || std::env::var("BRIDGE_ENABLE_ADMIN_API").ok().as_deref() == Some("1");
+    let allow_external = allow_non_loopback();
+    let admin_token = if admin_api_enabled {
+        let env_tok = std::env::var("BRIDGE_ADMIN_TOKEN")
+            .ok()
+            .map(|s| s.trim().to_string())
+            .filter(|s| !s.is_empty());
+        Some(env_tok.unwrap_or_else(generate_random_token))
+    } else {
+        None
+    };
 
-    let window_title = format!("AG Bridge v{APP_VERSION}");
+    let window_title = format!("AGY Bridge v{APP_VERSION}");
 
     let _guard = if !headless {
         match win_lifecycle::acquire_single_instance(&window_title) {
@@ -114,7 +129,21 @@ fn main() {
     let exe_dir = detect_exe_dir();
     let config_file = resolve_config_path(&exe_dir);
     let cfg = load_config(&config_file);
-    let state = Arc::new(AppState::new(exe_dir, config_file.clone(), cfg));
+    if headless && !is_loopback_host(&cfg.host) && !allow_external {
+        eprintln!(
+            "ag-bridge diblokir: host bind \"{}\" bukan loopback (127.0.0.1/localhost/::1). Set BRIDGE_ALLOW_NON_LOOPBACK=1 jika benar-benar ingin membuka akses jaringan.",
+            cfg.host
+        );
+        std::process::exit(1);
+    }
+    let state = Arc::new(AppState::new(
+        exe_dir,
+        config_file.clone(),
+        cfg,
+        admin_api_enabled,
+        admin_token,
+        allow_external,
+    ));
 
     let rt = tokio::runtime::Builder::new_multi_thread()
         .enable_all()
@@ -159,7 +188,7 @@ fn main() {
 
     let app_state = state.clone();
     let res = eframe::run_native(
-        "AG Bridge",
+        "AGY Bridge",
         options,
         Box::new(move |cc| Ok(Box::new(ui::AgBridgeApp::new(cc, app_state, rt_handle)))),
     );

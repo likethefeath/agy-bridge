@@ -17,6 +17,48 @@ import crypto from "node:crypto";
 
 export const ORIGINAL_ENDPOINT = "https://daily-cloudcode-pa.googleapis.com";
 export const BACKUP_SUFFIX = ".ag-bridge-backup";
+export const MAX_ASAR_BYTES = 512 * 1024 * 1024;
+
+const WIN_RESERVED_DEVICE_RE = /^(con|prn|aux|nul|com[1-9]|lpt[1-9])(\.|$)/i;
+
+// Ensure user-supplied app.asar paths target a regular app.asar file (not a
+// device path, symlink, arbitrary system file, or huge file that could OOM).
+export function validateAppAsarPath(rawPath) {
+  const trimmed = String(rawPath || "").trim();
+  if (!trimmed) return { ok: false, message: "Path app.asar kosong." };
+  if (/[\u0000-\u001f\u007f]/.test(trimmed)) {
+    return { ok: false, message: "Path app.asar mengandung karakter tidak valid." };
+  }
+  if (/^\\\\[.?]\\/.test(trimmed)) {
+    return { ok: false, message: "Path perangkat Windows tidak diizinkan untuk app.asar." };
+  }
+  const base = path.basename(trimmed);
+  if (WIN_RESERVED_DEVICE_RE.test(base) || base.toLowerCase() !== "app.asar") {
+    return { ok: false, message: "Path harus mengarah ke file bernama app.asar." };
+  }
+  const resolved = path.resolve(trimmed);
+  if (fs.existsSync(resolved)) {
+    let st;
+    try { st = fs.lstatSync(resolved); }
+    catch (e) { return { ok: false, message: `Tidak bisa memeriksa ${resolved}: ${e.message}` }; }
+    if (st.isSymbolicLink() || !st.isFile()) {
+      return { ok: false, message: "Path app.asar harus berupa file reguler (bukan symlink atau direktori)." };
+    }
+    if (st.size > MAX_ASAR_BYTES) {
+      return { ok: false, message: "Ukuran file app.asar melebihi batas aman (512 MB)." };
+    }
+  }
+  return { ok: true, path: resolved };
+}
+
+function isSafeExistingAsar(file) {
+  try {
+    const st = fs.lstatSync(file);
+    return st.isFile() && !st.isSymbolicLink() && st.size <= MAX_ASAR_BYTES;
+  } catch {
+    return false;
+  }
+}
 
 export function paddedEndpoint(port) {
   const base = `http://127.0.0.1:${port}`;
@@ -160,12 +202,16 @@ export function appStatus(port, opts = {}) {
   for (const file of appAsarCandidates(opts.env, opts.home, opts.platform)) {
     if (!fs.existsSync(file)) continue;
     let state = "unknown";
-    try {
-      const buf = fs.readFileSync(file);
-      if (buf.includes(Buffer.from(paddedEndpoint(port)))) state = "patched";
-      else if (buf.includes(Buffer.from(ORIGINAL_ENDPOINT))) state = "original";
-      else if ([...buf.toString("latin1").matchAll(PATCHED_RE)].some((m) => m[0].length === ORIGINAL_ENDPOINT.length)) state = "patched-other-port";
-    } catch { state = "unreadable"; }
+    if (!isSafeExistingAsar(file)) {
+      state = "unreadable";
+    } else {
+      try {
+        const buf = fs.readFileSync(file);
+        if (buf.includes(Buffer.from(paddedEndpoint(port)))) state = "patched";
+        else if (buf.includes(Buffer.from(ORIGINAL_ENDPOINT))) state = "original";
+        else if ([...buf.toString("latin1").matchAll(PATCHED_RE)].some((m) => m[0].length === ORIGINAL_ENDPOINT.length)) state = "patched-other-port";
+      } catch { state = "unreadable"; }
+    }
     files.push({ file, state, backup: fs.existsSync(file + BACKUP_SUFFIX) });
   }
   return { found: files.length > 0, connected: files.some((f) => f.state === "patched"), files };
@@ -187,6 +233,11 @@ export function setAntigravityApp(port, connect, opts = {}) {
   const results = [];
   for (const file of appAsarCandidates(opts.env, opts.home, opts.platform)) {
     if (!fs.existsSync(file)) continue;
+    const check = validateAppAsarPath(file);
+    if (!check.ok) {
+      results.push({ file, ok: false, message: check.message });
+      continue;
+    }
     try {
       const current = fs.readFileSync(file);
       if (connect) {

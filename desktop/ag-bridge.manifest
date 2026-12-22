@@ -1,12 +1,12 @@
 <?xml version="1.0" encoding="UTF-8" standalone="yes"?>
 <assembly xmlns="urn:schemas-microsoft-com:asm.v1" manifestVersion="1.0">
   <assemblyIdentity
-    version="0.2.0.0"
+    version="0.2.2.0"
     processorArchitecture="amd64"
-    name="AGBridge"
+    name="AGYBridge"
     type="win32"
   />
-  <description>AG Bridge Desktop</description>
+  <description>AGY Bridge Desktop</description>
   <dependency>
     <dependentAssembly>
       <assemblyIdentity

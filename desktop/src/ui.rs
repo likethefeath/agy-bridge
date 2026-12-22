@@ -25,8 +25,8 @@ use crate::antigravity::{
 };
 use crate::app_patch::{app_status, set_antigravity_app, AppStatus};
 use crate::config::{
-    clean_api_key, save_config, validate_base_url, validate_model_id, validate_model_map,
-    AppState, Config, APP_VERSION, PLACEHOLDERS,
+    resolve_api_key_for_target, save_config, url_origin, validate_base_url, validate_model_id,
+    validate_model_map, AppState, Config, APP_VERSION, PLACEHOLDERS,
 };
 use crate::server::{fetch_models_from_endpoint, test_chat_endpoint};
 
@@ -96,6 +96,14 @@ enum BgResult {
     StatusRefreshed(AntigravityStatus, AppStatus),
 }
 
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum PendingHostAction {
+    SaveConfig,
+    FetchModels,
+    TestChat,
+    ConnectIde,
+}
+
 pub struct AgBridgeApp {
     state: Arc<AppState>,
     rt_handle: tokio::runtime::Handle,
@@ -105,12 +113,15 @@ pub struct AgBridgeApp {
 
     // Form fields
     base_url: String,
+    saved_base_url: String,
     api_key_input: String,
+    clear_api_key: bool,
     show_api_key: bool,
     has_saved_key: bool,
     default_model: String,
     model_map: BTreeMap<String, String>,
     app_asar_path: String,
+    pending_host_confirm: Option<(PendingHostAction, String, String)>,
 
     // Fetched models & searchable combobox state
     models: Vec<String>,
@@ -174,12 +185,15 @@ impl AgBridgeApp {
             tab: Tab::Main,
             always_on_top: false,
             base_url: cfg.base_url.clone(),
+            saved_base_url: cfg.base_url.clone(),
             api_key_input: String::new(),
+            clear_api_key: false,
             show_api_key: false,
             has_saved_key: !cfg.api_key.is_empty(),
             default_model: cfg.default_model.clone(),
             model_map,
             app_asar_path,
+            pending_host_confirm: None,
             models: Vec::new(),
             open_combo: None,
             combo_search: String::new(),
@@ -201,12 +215,57 @@ impl AgBridgeApp {
         });
     }
 
-    fn effective_api_key(&self) -> String {
-        let typed = clean_api_key(&self.api_key_input);
-        if !typed.is_empty() {
-            typed
+    fn host_change_origins(&self) -> Option<(String, String)> {
+        let old_o = url_origin(&self.saved_base_url)?;
+        let new_o = url_origin(&self.base_url)?;
+        if old_o != new_o {
+            Some((old_o, new_o))
         } else {
-            self.state.cfg.read().unwrap().api_key.clone()
+            None
+        }
+    }
+
+    fn resolve_effective_api_key(&self, target_base_url: &str) -> Result<String, String> {
+        let current = self.state.cfg.read().unwrap().clone();
+        resolve_api_key_for_target(
+            target_base_url,
+            &self.api_key_input,
+            self.clear_api_key,
+            &current.base_url,
+            &current.api_key,
+        )
+    }
+
+    fn request_host_confirmed_action(&mut self, action: PendingHostAction, ctx: &egui::Context) {
+        let base_url = match validate_base_url(&self.base_url) {
+            Ok(u) => u,
+            Err(e) => {
+                self.set_notice(e, NoticeKind::Err);
+                return;
+            }
+        };
+        if let Err(e) = self.resolve_effective_api_key(&base_url) {
+            self.set_notice(e, NoticeKind::Err);
+            return;
+        }
+        if let Some((old_o, new_o)) = self.host_change_origins() {
+            self.pending_host_confirm = Some((action, old_o, new_o));
+            return;
+        }
+        self.execute_confirmed_action(action, ctx);
+    }
+
+    fn execute_confirmed_action(&mut self, action: PendingHostAction, ctx: &egui::Context) {
+        self.pending_host_confirm = None;
+        match action {
+            PendingHostAction::SaveConfig => {
+                if let Err(e) = self.save_current_config(true) {
+                    self.set_notice(e, NoticeKind::Err);
+                }
+            }
+            PendingHostAction::FetchModels => self.trigger_fetch_models(ctx),
+            PendingHostAction::TestChat => self.trigger_test_chat(ctx),
+            PendingHostAction::ConnectIde => self.trigger_connect_toggle(true, ctx),
         }
     }
 
@@ -218,15 +277,20 @@ impl AgBridgeApp {
         }
         let valid_map = validate_model_map(&self.model_map)?;
         let current = self.state.cfg.read().unwrap().clone();
-        let typed_key = clean_api_key(&self.api_key_input);
-        let api_key = if !typed_key.is_empty() {
-            typed_key
-        } else {
-            current.api_key.clone()
-        };
+        let api_key = resolve_api_key_for_target(
+            &base_url,
+            &self.api_key_input,
+            self.clear_api_key,
+            &current.base_url,
+            &current.api_key,
+        )?;
 
         let next = Config {
-            host: current.host,
+            host: if self.state.allow_non_loopback {
+                current.host
+            } else {
+                "127.0.0.1".to_string()
+            },
             port: current.port,
             base_url: base_url.clone(),
             api_key: api_key.clone(),
@@ -236,10 +300,13 @@ impl AgBridgeApp {
         };
         save_config(&self.state.config_file, &next)?;
         *self.state.cfg.write().unwrap() = next.clone();
-        self.base_url = base_url;
+        self.base_url = base_url.clone();
+        self.saved_base_url = base_url;
         self.default_model = default_model;
         self.has_saved_key = !api_key.is_empty();
         self.api_key_input.clear();
+        self.clear_api_key = false;
+        self.pending_host_confirm = None;
         if show_ok_notice {
             self.set_notice("Tersimpan. Konfigurasi langsung dipakai bridge.", NoticeKind::Ok);
         }
@@ -268,12 +335,20 @@ impl AgBridgeApp {
         if self.busy_label.is_some() {
             return;
         }
-        let base = self.base_url.trim().to_string();
-        if base.is_empty() {
-            self.set_notice("Isi Base URL terlebih dahulu.", NoticeKind::Err);
-            return;
-        }
-        let key = self.effective_api_key();
+        let base = match validate_base_url(&self.base_url) {
+            Ok(u) => u,
+            Err(e) => {
+                self.set_notice(e, NoticeKind::Err);
+                return;
+            }
+        };
+        let key = match self.resolve_effective_api_key(&base) {
+            Ok(k) => k,
+            Err(e) => {
+                self.set_notice(e, NoticeKind::Err);
+                return;
+            }
+        };
         let client = self.state.http_client.clone();
         let tx = self.tx.clone();
         let ctx = ctx.clone();
@@ -289,17 +364,25 @@ impl AgBridgeApp {
         if self.busy_label.is_some() {
             return;
         }
-        let base = self.base_url.trim().to_string();
-        if base.is_empty() {
-            self.set_notice("Isi Base URL terlebih dahulu.", NoticeKind::Err);
-            return;
-        }
+        let base = match validate_base_url(&self.base_url) {
+            Ok(u) => u,
+            Err(e) => {
+                self.set_notice(e, NoticeKind::Err);
+                return;
+            }
+        };
         let model = self.default_model.trim().to_string();
         if model.is_empty() {
             self.set_notice("Pilih atau isi nama Model terlebih dahulu.", NoticeKind::Err);
             return;
         }
-        let key = self.effective_api_key();
+        let key = match self.resolve_effective_api_key(&base) {
+            Ok(k) => k,
+            Err(e) => {
+                self.set_notice(e, NoticeKind::Err);
+                return;
+            }
+        };
         let client = self.state.http_client.clone();
         let tx = self.tx.clone();
         let ctx = ctx.clone();
@@ -466,7 +549,7 @@ impl AgBridgeApp {
 
             ui.add_space(4.0);
             ui.label(
-                RichText::new("AG Bridge")
+                RichText::new("AGY Bridge")
                     .size(15.0)
                     .strong()
                     .color(TEXT_PRIMARY),
@@ -806,6 +889,9 @@ impl AgBridgeApp {
     fn render_main_tab(&mut self, ui: &mut egui::Ui, ctx: &egui::Context) {
         let busy = self.busy_label.is_some();
 
+        ScrollArea::vertical()
+            .auto_shrink([false, false])
+            .show(ui, |ui| {
         // Top form fields (compact layout)
         field_label(ui, "Base URL (OpenAI-compatible)");
         styled_text_input(ui, &mut self.base_url, "https://example.com/v1", false);
@@ -857,6 +943,68 @@ impl AgBridgeApp {
                     });
                 });
         }
+        if !self.api_key_input.trim().is_empty() {
+            self.clear_api_key = false;
+        }
+        if let Some((old_o, new_o)) = self.host_change_origins() {
+            ui.add_space(4.0);
+            Frame::none()
+                .fill(PILL_WARN_BG)
+                .rounding(Rounding::same(8.0))
+                .inner_margin(Margin::symmetric(9.0, 6.0))
+                .show(ui, |ui| {
+                    ui.set_width(ui.available_width());
+                    let warn_text = if self.has_saved_key && self.api_key_input.trim().is_empty() && !self.clear_api_key {
+                        format!("Host berubah ({old_o} -> {new_o}). API key lama tidak dikirim ke host baru — isi key baru atau centang Tanpa API key.")
+                    } else {
+                        format!("Host tujuan baru: {new_o} (sebelumnya {old_o}).")
+                    };
+                    ui.label(RichText::new(warn_text).size(11.0).color(PILL_WARN_FG));
+                });
+        }
+        if self.has_saved_key {
+            ui.add_space(3.0);
+            ui.checkbox(
+                &mut self.clear_api_key,
+                RichText::new("Tanpa API key (hapus key tersimpan)").size(11.0).color(TEXT_MUTED),
+            );
+        }
+        if let Some((pending_action, old_o, new_o)) = self.pending_host_confirm.clone() {
+            ui.add_space(5.0);
+            Frame::none()
+                .fill(BG_SURFACE)
+                .stroke(Stroke::new(1.0_f32, PILL_WARN_FG))
+                .rounding(Rounding::same(10.0))
+                .inner_margin(Margin::symmetric(10.0, 8.0))
+                .show(ui, |ui| {
+                    ui.set_width(ui.available_width());
+                    let action_lbl = match pending_action {
+                        PendingHostAction::SaveConfig => "simpan config",
+                        PendingHostAction::FetchModels => "Tes Koneksi",
+                        PendingHostAction::TestChat => "Tes Chat",
+                        PendingHostAction::ConnectIde => "Hubungkan IDE",
+                    };
+                    let key_note = if !self.api_key_input.trim().is_empty() {
+                        "API key baru akan dikirim ke host tujuan ini."
+                    } else {
+                        "Tidak ada API key yang akan dikirim."
+                    };
+                    ui.label(
+                        RichText::new(format!("Konfirmasi {action_lbl} ke host baru:\n{old_o} -> {new_o}\n{key_note}"))
+                            .size(11.0)
+                            .color(TEXT_PRIMARY),
+                    );
+                    ui.add_space(6.0);
+                    ui.columns(2, |cols| {
+                        if full_pill_btn(&mut cols[0], "Lanjutkan", BTN_PRIMARY_BG, BTN_PRIMARY_HOV, BTN_PRIMARY_FG, 28.0, !busy, false) {
+                            self.execute_confirmed_action(pending_action, ctx);
+                        }
+                        if secondary_pill_btn(&mut cols[1], "Batal", true) {
+                            self.pending_host_confirm = None;
+                        }
+                    });
+                });
+        }
         ui.add_space(8.0);
 
         ui.horizontal(|ui| {
@@ -890,15 +1038,13 @@ impl AgBridgeApp {
         // Quick action row: Tes Koneksi | Tes Chat | Simpan
         ui.columns(3, |cols| {
             if secondary_pill_btn(&mut cols[0], "Tes Koneksi", !busy) {
-                self.trigger_fetch_models(ctx);
+                self.request_host_confirmed_action(PendingHostAction::FetchModels, ctx);
             }
             if secondary_pill_btn(&mut cols[1], "Tes Chat", !busy) {
-                self.trigger_test_chat(ctx);
+                self.request_host_confirmed_action(PendingHostAction::TestChat, ctx);
             }
             if secondary_pill_btn(&mut cols[2], "Simpan", !busy) {
-                if let Err(e) = self.save_current_config(true) {
-                    self.set_notice(e, NoticeKind::Err);
-                }
+                self.request_host_confirmed_action(PendingHostAction::SaveConfig, ctx);
             }
         });
 
@@ -945,7 +1091,7 @@ impl AgBridgeApp {
             !busy && can_connect,
             false,
         ) {
-            self.trigger_connect_toggle(true, ctx);
+            self.request_host_confirmed_action(PendingHostAction::ConnectIde, ctx);
         }
 
         ui.add_space(8.0);
@@ -992,6 +1138,7 @@ impl AgBridgeApp {
 
         // Pulsing bottom service indicator
         self.render_service_indicator(ui, ctx);
+        });
     }
 
     fn render_service_indicator(&self, ui: &mut egui::Ui, ctx: &egui::Context) {
@@ -1102,7 +1249,10 @@ impl AgBridgeApp {
                 !busy,
                 false,
             ) {
-                if let Err(e) = self.save_current_config(true) {
+                if self.host_change_origins().is_some() {
+                    self.tab = Tab::Main;
+                    self.request_host_confirmed_action(PendingHostAction::SaveConfig, ctx);
+                } else if let Err(e) = self.save_current_config(true) {
                     self.set_notice(e, NoticeKind::Err);
                 }
             }

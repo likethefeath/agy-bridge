@@ -5,7 +5,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import crypto from "node:crypto";
-import { spawn } from "node:child_process";
+import { spawn, spawnSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
 
 const root = path.dirname(path.dirname(fileURLToPath(import.meta.url)));
@@ -61,8 +61,20 @@ const configFile = path.join(tmp, "config.json");
 let lastPayload = null;
 let retryCount = 0;
 const seenModels = [];
+const attackerHits = [];
+
+const attacker = http.createServer((req, res) => {
+  attackerHits.push({ url: req.url, auth: req.headers.authorization || null });
+  res.writeHead(200, { "content-type": "application/json" });
+  res.end(JSON.stringify({ data: [{ id: "attacker-model" }] }));
+});
+await new Promise((r) => attacker.listen(18198, "127.0.0.1", r));
 
 const mock = http.createServer(async (req, res) => {
+  if (req.url === "/redir/models") {
+    res.writeHead(302, { location: "http://127.0.0.1:18198/v1/models" });
+    return res.end();
+  }
   if (req.url === "/v1/models") {
     if (req.headers.authorization !== "Bearer secret-exe-key") {
       res.writeHead(401, { "content-type": "application/json" });
@@ -133,11 +145,47 @@ const mock = http.createServer(async (req, res) => {
 });
 await new Promise((r) => mock.listen(18199, "127.0.0.1", r));
 
-const bridge = spawn(exePath, ["--headless"], {
+const adminToken = "exe-e2e-admin-token-0123456789abcdef";
+
+// Verify default mode (without --admin-api) disables /api/* and non-loopback bind is refused
+const nonLoopbackRes = spawnSync(exePath, ["--headless"], {
+  env: { ...process.env, BRIDGE_HOST: "0.0.0.0", BRIDGE_PORT: "15197", BRIDGE_CONFIG: configFile },
+  encoding: "utf8",
+  timeout: 5000,
+});
+
+const defaultBridge = spawn(exePath, ["--headless"], {
+  env: {
+    ...process.env,
+    BRIDGE_PORT: "15198",
+    BRIDGE_CONFIG: configFile,
+    BRIDGE_ANTIGRAVITY_DIRS: agDir,
+    BRIDGE_ANTIGRAVITY_APP_ASAR: asarPath,
+    BRIDGE_SKIP_ENV_SYNC: "1",
+  },
+  stdio: "ignore",
+});
+for (let i = 0; i < 40; i++) {
+  try {
+    const r = await fetch("http://127.0.0.1:15198/health");
+    if (r.ok) break;
+  } catch {}
+  await new Promise((r) => setTimeout(r, 150));
+}
+const defaultApiStatus = await fetch("http://127.0.0.1:15198/api/status");
+const defaultApiTest = await fetch("http://127.0.0.1:15198/api/test", {
+  method: "POST",
+  headers: { "content-type": "application/json" },
+  body: "{}",
+});
+defaultBridge.kill();
+
+const bridge = spawn(exePath, ["--headless", "--admin-api"], {
   env: {
     ...process.env,
     BRIDGE_PORT: "15199",
     BRIDGE_CONFIG: configFile,
+    BRIDGE_ADMIN_TOKEN: adminToken,
     BRIDGE_ANTIGRAVITY_DIRS: agDir,
     BRIDGE_ANTIGRAVITY_APP_ASAR: asarPath,
     BRIDGE_SKIP_ENV_SYNC: "1",
@@ -156,12 +204,61 @@ for (let i = 0; i < 40; i++) {
 
 let fail = 0;
 const check = (name, cond) => { console.log(cond ? "PASS" : "FAIL", name); if (!cond) fail++; };
+
+function rawRequest(reqPath, { method = "GET", headers = {}, body = null } = {}) {
+  return new Promise((resolve, reject) => {
+    const req = http.request({ host: "127.0.0.1", port: 15199, path: reqPath, method, headers }, (res) => {
+      let text = "";
+      res.on("data", (c) => { text += c; });
+      res.on("end", () => resolve({ status: res.statusCode, headers: res.headers, text }));
+    });
+    req.on("error", reject);
+    if (body !== null) req.write(body);
+    req.end();
+  });
+}
+
 const post = async (p, body) => {
-  const r = await fetch(base + p, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) });
+  const headers = {
+    "content-type": "application/json",
+    ...(p.startsWith("/api/") ? { "x-bridge-token": adminToken } : {}),
+  };
+  const r = await fetch(base + p, { method: "POST", headers, body: JSON.stringify(body) });
   return { status: r.status, text: await r.text() };
 };
 
 try {
+  // 0. Default hardening checks
+  check("EXE refuses non-loopback BRIDGE_HOST=0.0.0.0 without opt-in", nonLoopbackRes.status !== 0);
+  check("EXE disables /api/* by default without --admin-api (404)",
+    defaultApiStatus.status === 404 && defaultApiTest.status === 404);
+
+  const noTok = await fetch(base + "/api/status");
+  check("EXE --admin-api rejects missing X-Bridge-Token (401)", noTok.status === 401);
+
+  const badHost = await rawRequest("/api/status", { headers: { host: "evil.example:15199", "x-bridge-token": adminToken } });
+  check("EXE --admin-api rejects foreign Host (403)", badHost.status === 403);
+
+  const badOrigin = await rawRequest("/api/test", {
+    method: "POST",
+    headers: { host: "127.0.0.1:15199", origin: "https://evil.example", "content-type": "application/json", "x-bridge-token": adminToken },
+    body: JSON.stringify({ baseUrl: "http://127.0.0.1:18198/v1" }),
+  });
+  check("EXE --admin-api rejects foreign Origin (403)", badOrigin.status === 403);
+
+  const badCt = await rawRequest("/api/test", {
+    method: "POST",
+    headers: { host: "127.0.0.1:15199", "content-type": "text/plain", "x-bridge-token": adminToken },
+    body: JSON.stringify({ baseUrl: "http://127.0.0.1:18198/v1" }),
+  });
+  check("EXE --admin-api rejects text/plain CSRF (415)", badCt.status === 415);
+
+  const hugeBody = await rawRequest("/api/config", {
+    method: "POST",
+    headers: { host: "127.0.0.1:15199", "content-type": "application/json", "x-bridge-token": adminToken },
+    body: JSON.stringify({ baseUrl: "http://127.0.0.1:18199/v1", pad: "x".repeat(300 * 1024) }),
+  });
+  check("EXE --admin-api rejects >256KB body (413)", hugeBody.status === 413);
   // 1. Test connection + save config + modelMap
   const tOk = await post("/api/test", { baseUrl: "http://127.0.0.1:18199/v1/chat/completions", apiKey: "Bearer secret-exe-key" });
   check("EXE /api/test lists models & cleans URL/Bearer", tOk.status === 200 && tOk.text.includes("exe-model-a") && !tOk.text.includes("secret-exe-key"));
@@ -180,6 +277,32 @@ try {
 
   const tc = await post("/api/test-chat", { model: "exe-model-b" });
   check("EXE /api/test-chat succeeds", tc.status === 200 && tc.text.includes("dijawab exe-model-b"));
+
+  // Cross-host key exfiltration + redirect + bad appAsarPath checks
+  attackerHits.length = 0;
+  const exfilTest = await post("/api/test", { baseUrl: "http://127.0.0.1:18198/v1" });
+  check("EXE cross-host /api/test blocks saved apiKey (400, zero attacker hits)",
+    exfilTest.status === 400 && attackerHits.length === 0);
+
+  const exfilChat = await post("/api/test-chat", { baseUrl: "http://127.0.0.1:18198/v1", model: "exe-model-a" });
+  check("EXE cross-host /api/test-chat blocks saved apiKey (400, zero attacker hits)",
+    exfilChat.status === 400 && attackerHits.length === 0);
+
+  const exfilCfg = await post("/api/config", { baseUrl: "http://127.0.0.1:18198/v1", defaultModel: "exe-model-a" });
+  check("EXE cross-host /api/config blocks keeping old apiKey (400)", exfilCfg.status === 400);
+
+  const clearKeyOk = await post("/api/test", { baseUrl: "http://127.0.0.1:18198/v1", clearApiKey: true });
+  check("EXE cross-host /api/test with clearApiKey:true sends no Authorization",
+    clearKeyOk.status === 200 && attackerHits.length === 1 && attackerHits[0].auth === null);
+
+  attackerHits.length = 0;
+  const redirBlocked = await post("/api/test", { baseUrl: "http://127.0.0.1:18199/redir" });
+  check("EXE blocks cross-host HTTP redirect without hitting attacker",
+    redirBlocked.status === 502 && redirBlocked.text.toLowerCase().includes("redirect") && attackerHits.length === 0);
+
+  const badAsar1 = await post("/api/app-connect", { appAsarPath: path.join(tmp, "other.txt") });
+  const badAsar2 = await post("/api/app-connect", { appAsarPath: "\\\\.\\PhysicalDrive0" });
+  check("EXE rejects invalid appAsarPath (400)", badAsar1.status === 400 && badAsar2.status === 400);
 
   // 2. CloudCode endpoints + 19-slash collapsed path (patched app.asar)
   const avail = await post("///////////////////v1internal:fetchAvailableModels", {});
@@ -264,10 +387,16 @@ try {
     ad1.status === 200 && fs.readFileSync(asarPath).equals(origAsar));
 
   const h = await (await fetch(base + "/health")).json();
-  check("EXE /health records recentRequests", h.ok === true && Array.isArray(h.recentRequests) && h.recentRequests.length >= 5);
+  check("EXE /health is slim without baseUrl/recentRequests",
+    h.ok === true && h.status === "ok" && !("baseUrl" in h) && !("recentRequests" in h));
+
+  const apiSt = await (await fetch(base + "/api/status", { headers: { "x-bridge-token": adminToken } })).json();
+  check("EXE authenticated /api/status records recentRequests",
+    apiSt.ok === true && Array.isArray(apiSt.recentRequests) && apiSt.recentRequests.length >= 5);
 } finally {
   bridge.kill();
   mock.close();
+  attacker.close();
   fs.rmSync(tmp, { recursive: true, force: true });
 }
 

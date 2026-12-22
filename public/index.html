@@ -3,181 +3,864 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>AG Bridge</title>
+<title>AGY Bridge v0.1.2 (Web)</title>
 <style>
-  :root { color-scheme: dark; --bg:#0f1115; --card:#1a1e27; --line:#2b3140; --text:#e8eaf0; --muted:#9aa3b2; --accent:#4f8cff; --ok:#3fb96f; --warn:#e3a83b; --bad:#e5534b; }
+  :root {
+    color-scheme: dark;
+    --bg: #0c0d10;
+    --panel: #14161b;
+    --input: #101217;
+    --hover: #1d2028;
+    --line: #252934;
+    --line-hi: #373d4d;
+    --text: #eceef2;
+    --muted: #8b92a1;
+    --dim: #616877;
+    --ok: #2e8555;
+    --ok-hi: #39a168;
+    --ok-soft: #13281c;
+    --ok-text: #8ce0ad;
+    --warn: #d49b35;
+    --warn-soft: #2b2313;
+    --warn-text: #f4cd7a;
+    --bad: #c94a44;
+    --bad-soft: #31191b;
+    --bad-text: #f7a6a1;
+    --blue: #5b9bff;
+    --mono: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  }
   * { box-sizing: border-box; }
-  body { margin:0; font-family: system-ui, -apple-system, "Segoe UI", sans-serif; background:var(--bg); color:var(--text); }
-  main { max-width: 680px; margin: 0 auto; padding: 28px 18px 48px; }
-  h1 { font-size: 24px; margin: 0 0 4px; }
-  .sub { color: var(--muted); margin: 0 0 20px; font-size: 14px; }
-  .card { background: var(--card); border: 1px solid var(--line); border-radius: 14px; padding: 18px; margin-bottom: 16px; }
-  .card h2 { font-size: 15px; margin: 0 0 14px; text-transform: uppercase; letter-spacing: .06em; color: var(--muted); }
-  label { display:block; font-size:13px; color:var(--muted); margin: 12px 0 5px; }
-  label:first-of-type { margin-top: 0; }
-  input, select { width:100%; padding:11px 12px; border-radius:9px; border:1px solid var(--line); background:#12151d; color:var(--text); font-size:15px; }
-  input:focus, select:focus { outline:2px solid var(--accent); border-color:transparent; }
-  .row { display:flex; gap:10px; flex-wrap:wrap; margin-top:16px; }
-  button { flex:1; min-width:130px; padding:12px 14px; border:0; border-radius:10px; font-size:14.5px; font-weight:600; cursor:pointer; background:#262c3a; color:var(--text); }
-  button:hover { filter:brightness(1.15); }
-  button:disabled { opacity:.5; cursor:wait; }
-  button.primary { background:var(--accent); color:#fff; }
-  button.danger { background:#3a2629; color:#ff9d97; }
-  .status { display:grid; grid-template-columns:auto 1fr; gap:7px 14px; font-size:14px; }
-  .status dt { color:var(--muted); }
-  .status dd { margin:0; word-break:break-all; }
-  .dot { display:inline-block; width:9px; height:9px; border-radius:50%; margin-right:7px; background:var(--muted); }
-  .dot.on { background:var(--ok); } .dot.warn { background:var(--warn); } .dot.off { background:var(--bad); }
-  #msg { display:none; padding:12px 14px; border-radius:10px; font-size:14px; margin-bottom:16px; white-space:pre-wrap; word-break:break-word; }
-  #msg.ok { display:block; background:#17301f; color:#9fe3b6; }
-  #msg.err { display:block; background:#3a1d1d; color:#ffb3ad; }
-  .hint { font-size:12.5px; color:var(--muted); margin-top:10px; line-height:1.5; }
-  .map-row { display:grid; grid-template-columns:1fr; gap:4px; margin-top:12px; }
-  .map-row label { margin:0; color:var(--text); font-size:14px; }
-  .map-row label span { color:var(--muted); font-size:12px; }
-  .log-list { display:flex; flex-direction:column; gap:8px; font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size:12.5px; }
-  .log-item { padding:9px 11px; border-radius:9px; background:#12151d; border:1px solid var(--line); line-height:1.45; }
-  .log-top { display:flex; justify-content:space-between; gap:8px; flex-wrap:wrap; }
-  .badge { display:inline-block; padding:1px 7px; border-radius:999px; font-weight:700; font-size:11.5px; }
-  .badge.ok { background:#17301f; color:#9fe3b6; }
-  .badge.err { background:#3a1d1d; color:#ffb3ad; }
-  .log-err { color:#ffb3ad; margin-top:4px; word-break:break-word; }
+  body {
+    margin: 0;
+    min-height: 100vh;
+    font-family: "Segoe UI", system-ui, -apple-system, sans-serif;
+    background: var(--bg);
+    color: var(--text);
+    display: flex;
+    justify-content: center;
+    padding: 20px 14px 36px;
+  }
+  .shell {
+    width: 100%;
+    max-width: 540px;
+    background: var(--panel);
+    border: 1px solid var(--line);
+    border-radius: 16px;
+    padding: 18px 18px 14px;
+    box-shadow: 0 20px 60px rgba(0, 0, 0, 0.45);
+    display: flex;
+    flex-direction: column;
+    gap: 14px;
+    align-self: flex-start;
+  }
+
+  /* Header */
+  .header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+  }
+  .brand {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    min-width: 0;
+  }
+  .logo {
+    width: 30px;
+    height: 30px;
+    border-radius: 8px;
+    background: #1b2220;
+    border: 1px solid #293832;
+    display: grid;
+    place-items: center;
+    flex-shrink: 0;
+  }
+  .brand-title {
+    display: flex;
+    align-items: baseline;
+    gap: 7px;
+    flex-wrap: wrap;
+  }
+  .brand-title h1 {
+    font-size: 16px;
+    font-weight: 600;
+    margin: 0;
+    letter-spacing: -0.01em;
+  }
+  .ver {
+    font-size: 11.5px;
+    color: var(--muted);
+    font-weight: 500;
+  }
+  .pill {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    padding: 5px 11px;
+    border-radius: 999px;
+    font-size: 12px;
+    font-weight: 600;
+    border: 1px solid var(--line);
+    background: #1a1d24;
+    color: var(--muted);
+    white-space: nowrap;
+  }
+  .pill.on { background: var(--ok-soft); border-color: #214a32; color: var(--ok-text); }
+  .pill.warn { background: var(--warn-soft); border-color: #4f3d19; color: var(--warn-text); }
+  .pill.off { background: #1a1d24; border-color: var(--line); color: var(--muted); }
+  .dot {
+    width: 7px;
+    height: 7px;
+    border-radius: 50%;
+    background: var(--muted);
+    flex-shrink: 0;
+  }
+  .pill.on .dot, .dot.on { background: #4ade80; }
+  .pill.warn .dot, .dot.warn { background: var(--warn); }
+  .dot.blue { background: var(--blue); }
+  .dot.off { background: var(--dim); }
+  @keyframes pulse {
+    0%, 100% { box-shadow: 0 0 0 0 rgba(74, 222, 128, 0.55); }
+    50% { box-shadow: 0 0 0 5px rgba(74, 222, 128, 0); }
+  }
+  .dot.pulse { animation: pulse 1.6s ease-in-out infinite; }
+
+  /* Tabs */
+  .tabs {
+    display: grid;
+    grid-template-columns: repeat(3, 1fr);
+    gap: 4px;
+    padding: 4px;
+    background: var(--input);
+    border: 1px solid var(--line);
+    border-radius: 11px;
+  }
+  .tab-btn {
+    border: 0;
+    background: transparent;
+    color: var(--muted);
+    font-size: 13px;
+    font-weight: 600;
+    padding: 8px 6px;
+    border-radius: 8px;
+    cursor: pointer;
+    transition: background 0.14s, color 0.14s;
+  }
+  .tab-btn:hover { color: var(--text); }
+  .tab-btn.active {
+    background: #232732;
+    color: var(--text);
+  }
+  .tab-panel { display: none; flex-direction: column; gap: 12px; }
+  .tab-panel.active { display: flex; }
+
+  /* Alert banner */
+  #msg {
+    display: none;
+    position: relative;
+    padding: 10px 30px 10px 12px;
+    border-radius: 10px;
+    font-size: 12.5px;
+    line-height: 1.45;
+    white-space: pre-wrap;
+    word-break: break-word;
+    border: 1px solid transparent;
+  }
+  #msg.ok { display: block; background: var(--ok-soft); border-color: #214a32; color: var(--ok-text); }
+  #msg.err { display: block; background: var(--bad-soft); border-color: #542529; color: var(--bad-text); }
+  #msg-close {
+    position: absolute;
+    top: 6px;
+    right: 8px;
+    border: 0;
+    background: transparent;
+    color: inherit;
+    opacity: 0.7;
+    cursor: pointer;
+    font-size: 15px;
+    line-height: 1;
+    padding: 2px 4px;
+  }
+  #msg-close:hover { opacity: 1; }
+
+  /* Fields */
+  .field { display: flex; flex-direction: column; gap: 5px; }
+  .field-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+  }
+  label { font-size: 12.5px; color: var(--muted); font-weight: 500; }
+  .meta { font-size: 11.5px; color: var(--dim); }
+  .meta.saved { color: var(--ok-text); }
+  .meta.warn { color: var(--warn-text); }
+  .meta.mono { font-family: var(--mono); font-size: 11px; }
+  .host-warn {
+    display: none;
+    padding: 8px 10px;
+    border-radius: 8px;
+    background: var(--warn-soft);
+    border: 1px solid #4f3d19;
+    color: var(--warn-text);
+    font-size: 12px;
+    line-height: 1.45;
+  }
+  .host-warn.show { display: block; }
+  .check-row {
+    display: none;
+    align-items: center;
+    gap: 7px;
+    font-size: 12px;
+    color: var(--muted);
+    cursor: pointer;
+    user-select: none;
+  }
+  .check-row.show { display: flex; }
+  .check-row input { width: auto; margin: 0; accent-color: var(--ok); }
+
+  .input-wrap {
+    position: relative;
+    display: flex;
+    align-items: center;
+  }
+  input[type="text"], input[type="url"], input[type="password"] {
+    width: 100%;
+    padding: 10px 12px;
+    border-radius: 9px;
+    border: 1px solid var(--line);
+    background: var(--input);
+    color: var(--text);
+    font-size: 13.5px;
+    font-family: inherit;
+    transition: border-color 0.14s;
+  }
+  input:focus { outline: none; border-color: var(--line-hi); }
+  input::placeholder { color: var(--dim); }
+  .has-action input { padding-right: 64px; }
+  .has-combo input { padding-right: 34px; }
+
+  .inline-btn {
+    position: absolute;
+    right: 6px;
+    border: 1px solid var(--line);
+    background: #1b1f29;
+    color: var(--muted);
+    font-size: 11.5px;
+    font-weight: 600;
+    padding: 4px 9px;
+    border-radius: 6px;
+    cursor: pointer;
+  }
+  .inline-btn:hover { color: var(--text); border-color: var(--line-hi); }
+  .combo-arrow {
+    position: absolute;
+    right: 6px;
+    width: 24px;
+    height: 24px;
+    border: 0;
+    background: transparent;
+    color: var(--muted);
+    cursor: pointer;
+    display: grid;
+    place-items: center;
+    border-radius: 6px;
+  }
+  .combo-arrow:hover { background: var(--hover); color: var(--text); }
+
+  /* Searchable model dropdown */
+  .combo-menu {
+    display: none;
+    position: absolute;
+    left: 0;
+    right: 0;
+    top: calc(100% + 4px);
+    z-index: 40;
+    max-height: 230px;
+    overflow-y: auto;
+    background: #161922;
+    border: 1px solid var(--line-hi);
+    border-radius: 10px;
+    padding: 4px;
+    box-shadow: 0 14px 36px rgba(0, 0, 0, 0.6);
+  }
+  .combo-menu.open { display: block; }
+  .combo-item {
+    width: 100%;
+    text-align: left;
+    border: 0;
+    background: transparent;
+    color: var(--text);
+    font-family: var(--mono);
+    font-size: 12px;
+    padding: 7px 9px;
+    border-radius: 6px;
+    cursor: pointer;
+    display: block;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .combo-item:hover, .combo-item.selected { background: #252b38; }
+  .combo-empty {
+    padding: 8px 10px;
+    font-size: 12px;
+    color: var(--dim);
+  }
+
+  /* Buttons */
+  .row { display: flex; gap: 8px; flex-wrap: wrap; }
+  .stack { display: flex; flex-direction: column; gap: 8px; }
+  button.btn {
+    flex: 1;
+    min-width: 100px;
+    padding: 10px 12px;
+    border-radius: 10px;
+    border: 1px solid var(--line);
+    background: #1c202a;
+    color: var(--text);
+    font-size: 13px;
+    font-weight: 600;
+    cursor: pointer;
+    transition: background 0.14s, filter 0.14s, border-color 0.14s;
+  }
+  button.btn:hover:not(:disabled) { background: #252a37; border-color: var(--line-hi); }
+  button.btn:disabled { opacity: 0.5; cursor: wait; }
+  button.btn.primary { background: var(--ok); border-color: var(--ok); color: #fff; }
+  button.btn.primary:hover:not(:disabled) { background: var(--ok-hi); border-color: var(--ok-hi); }
+  button.btn.danger { background: #4c2227; border-color: #662d34; color: #ffcac6; }
+  button.btn.danger:hover:not(:disabled) { background: #5d2930; border-color: #7b363e; }
+  button.btn.ide { background: #2c313d; border-color: #3a404f; color: #f3f5f8; }
+  button.btn.ide:hover:not(:disabled) { background: #363c4b; }
+  button.btn.app { background: #f2f4f8; border-color: #f2f4f8; color: #111318; }
+  button.btn.app:hover:not(:disabled) { filter: brightness(0.93); }
+  .hidden { display: none !important; }
+
+  /* Cards inside tabs */
+  .subcard {
+    background: var(--input);
+    border: 1px solid var(--line);
+    border-radius: 11px;
+    padding: 12px;
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+  }
+  .subcard h2 {
+    margin: 0;
+    font-size: 12px;
+    text-transform: uppercase;
+    letter-spacing: 0.06em;
+    color: var(--muted);
+  }
+  .hint {
+    margin: 0;
+    font-size: 12px;
+    color: var(--muted);
+    line-height: 1.5;
+  }
+  .hint code {
+    font-family: var(--mono);
+    font-size: 11.5px;
+    color: #c5ccda;
+  }
+
+  /* Mapping */
+  #model-map { display: flex; flex-direction: column; gap: 10px; }
+  .map-row { display: flex; flex-direction: column; gap: 5px; }
+  .map-row label { color: var(--text); font-size: 12.5px; }
+
+  /* Status DL */
+  .status-grid {
+    display: grid;
+    grid-template-columns: auto 1fr;
+    gap: 6px 12px;
+    margin: 0;
+    font-size: 12.5px;
+  }
+  .status-grid dt { color: var(--muted); }
+  .status-grid dd {
+    margin: 0;
+    word-break: break-all;
+    font-family: var(--mono);
+    font-size: 11.8px;
+    color: #d6dbe6;
+  }
+
+  /* Logs */
+  .log-list {
+    display: flex;
+    flex-direction: column;
+    gap: 7px;
+    font-family: var(--mono);
+    font-size: 11.8px;
+  }
+  .log-item {
+    padding: 8px 10px;
+    border-radius: 8px;
+    background: var(--panel);
+    border: 1px solid var(--line);
+    line-height: 1.45;
+  }
+  .log-top {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    gap: 8px;
+    flex-wrap: wrap;
+  }
+  .badge {
+    display: inline-block;
+    padding: 1px 7px;
+    border-radius: 999px;
+    font-weight: 700;
+    font-size: 11px;
+  }
+  .badge.ok { background: var(--ok-soft); color: var(--ok-text); }
+  .badge.err { background: var(--bad-soft); color: var(--bad-text); }
+  .log-err { color: var(--bad-text); margin-top: 4px; word-break: break-word; }
+
+  /* Footer indicator */
+  .footer {
+    border-top: 1px solid var(--line);
+    padding-top: 10px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 7px;
+    font-size: 12px;
+    color: var(--muted);
+  }
+  .footer.custom { color: var(--ok-text); }
+  .footer.google { color: var(--blue); }
 </style>
 </head>
 <body>
-<main>
-  <h1>AG Bridge</h1>
-  <p class="sub">Hubungkan Antigravity ke endpoint AI pilihanmu. Semua dari halaman ini, tanpa terminal.</p>
-
-  <div id="msg"></div>
-
-  <section class="card">
-    <h2>Status</h2>
-    <dl class="status">
-      <dt>Bridge</dt><dd><span class="dot" id="dot-bridge"></span><span id="st-bridge">memuat…</span></dd>
-      <dt>Endpoint</dt><dd id="st-endpoint">-</dd>
-      <dt>Model</dt><dd id="st-model">-</dd>
-      <dt>API key</dt><dd id="st-key">-</dd>
-      <dt>Antigravity IDE</dt><dd><span class="dot" id="dot-ag"></span><span id="st-ag">memuat…</span></dd>
-      <dt>Antigravity App</dt><dd><span class="dot" id="dot-app"></span><span id="st-app">memuat…</span></dd>
-    </dl>
-  </section>
-
-  <section class="card">
-    <h2>1. Endpoint &amp; API Key</h2>
-    <label for="baseUrl">Base URL (OpenAI-compatible)</label>
-    <input id="baseUrl" type="url" placeholder="https://example.com/v1" autocomplete="off">
-    <label for="apiKey">API Key</label>
-    <input id="apiKey" type="password" placeholder="Kosongkan kalau tidak mau ganti" autocomplete="off">
-    <label for="model">Model</label>
-    <input id="model" type="text" placeholder="nama-model-di-endpoint-kamu" autocomplete="off" list="modelList">
-    <datalist id="modelList"></datalist>
-    <div class="row">
-      <button id="btn-test">Tes Koneksi</button>
-      <button id="btn-test-chat">Tes Chat Nyata</button>
-      <button id="btn-save" class="primary">Simpan</button>
+<main class="shell">
+  <header class="header">
+    <div class="brand">
+      <div class="logo" aria-hidden="true">
+        <svg width="18" height="18" viewBox="0 0 24 24" fill="none">
+          <path d="M4 17C6 9 18 9 20 17" stroke="#4ade80" stroke-width="2.2" stroke-linecap="round"/>
+          <circle cx="6.5" cy="17" r="2" fill="#eceef2"/>
+          <circle cx="17.5" cy="17" r="2" fill="#eceef2"/>
+          <path d="M9.5 11.5L12 7L14.5 11.5" stroke="#eceef2" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>
+        </svg>
+      </div>
+      <div class="brand-title">
+        <h1>AGY Bridge</h1>
+        <span class="ver" id="ver-tag">v0.1.2 Web</span>
+      </div>
     </div>
-    <p class="hint"><b>Tes Koneksi</b> mengambil daftar model; klik kolom Model untuk memilih dari daftar itu,
-    lalu klik <b>Tes Chat Nyata</b> untuk memastikan model benar-benar membalas sebelum dipakai di Antigravity.
-    API key hanya disimpan di komputermu dan tidak ditampilkan lagi di sini.</p>
-  </section>
-
-  <section class="card">
-    <h2>2. Pemetaan Model per Pilihan Antigravity</h2>
-    <div id="model-map"><p class="hint">Memuat daftar pilihan Antigravity…</p></div>
-    <div class="row">
-      <button id="btn-save-map" class="primary">Simpan Pemetaan</button>
+    <div class="pill off" id="hdr-pill">
+      <span class="dot"></span>
+      <span id="hdr-status">Memuat…</span>
     </div>
-    <p class="hint">Nama di kiri adalah pilihan yang muncul di dropdown model Antigravity.
-    Pilih model endpoint yang menjawab untuk tiap pilihan: klik kolomnya untuk memilih
-    dari daftar hasil Tes Koneksi, atau ketik sebagian nama untuk memfilter, atau ketik
-    nama model manual. <b>Kosongkan = ikuti model default</b> di atas. Klik Simpan
-    Pemetaan (atau Simpan di atas). Di dropdown Antigravity, model tujuan tampil di depan
-    diikuti nama bawaannya, mis. <b>nama-model (Gemini Hydrogen Medium)</b>; restart
-    Antigravity setelah menyimpan agar nama barunya muncul.</p>
-  </section>
+  </header>
 
-  <section class="card">
-    <h2>3. Hubungkan ke Antigravity IDE</h2>
-    <div class="row">
-      <button id="btn-connect" class="primary">Hubungkan ke Antigravity IDE</button>
-      <button id="btn-open-ide">Buka Antigravity IDE</button>
-      <button id="btn-disconnect" class="danger">Putuskan</button>
+  <nav class="tabs" role="tablist">
+    <button class="tab-btn active" data-tab="utama" role="tab">Utama</button>
+    <button class="tab-btn" data-tab="mapping" id="tab-mapping-btn" role="tab">Mapping</button>
+    <button class="tab-btn" data-tab="applog" id="tab-applog-btn" role="tab">App &amp; Log</button>
+  </nav>
+
+  <div id="msg" role="status"><span id="msg-text"></span><button id="msg-close" type="button" aria-label="Tutup">&times;</button></div>
+
+  <datalist id="modelList"></datalist>
+
+  <!-- TAB 1: UTAMA -->
+  <section class="tab-panel active" id="panel-utama">
+    <div class="field">
+      <div class="field-head">
+        <label for="baseUrl">Base URL (OpenAI-compatible)</label>
+      </div>
+      <div class="input-wrap">
+        <input id="baseUrl" type="url" placeholder="https://example.com/v1" autocomplete="off">
+      </div>
     </div>
-    <p class="hint">Tombol Hubungkan menyetel <b>jetski.cloudCodeUrl</b> di <code>settings.json</code>
-    sekaligus env User <b>CLOUD_CODE_URL</b> di Windows (dibutuhkan oleh backend <code>agy.exe</code>
-    di Antigravity IDE terbaru). Setelah itu <b>tutup total semua jendela Antigravity IDE lalu buka lagi</b>.
-    Selama memakai bridge, server ini harus tetap berjalan; klik Putuskan untuk kembali ke standar.</p>
-  </section>
 
-  <section class="card">
-    <h2>4. Hubungkan ke Antigravity App (desktop)</h2>
-    <label for="appAsarPath">Path app.asar (kosongkan untuk deteksi otomatis)</label>
-    <input id="appAsarPath" type="text" placeholder="mis. C:\Users\kamu\AppData\Local\Programs\Antigravity\resources\app.asar" autocomplete="off">
-    <div class="row">
-      <button id="btn-app-connect" class="primary">Hubungkan ke Antigravity App</button>
-      <button id="btn-app-disconnect" class="danger">Putuskan App</button>
+    <div class="field">
+      <div class="field-head">
+        <label for="apiKey">API Key</label>
+        <span class="meta" id="key-badge"></span>
+      </div>
+      <div class="input-wrap has-action">
+        <input id="apiKey" type="password" placeholder="Tersimpan (kosongkan jika tidak ganti)" autocomplete="off">
+        <button class="inline-btn" id="btn-toggle-key" type="button">Lihat</button>
+      </div>
+      <div class="host-warn" id="host-warn"></div>
+      <label class="check-row" id="clear-key-row">
+        <input type="checkbox" id="clearApiKey">
+        <span>Tanpa API key (hapus key tersimpan)</span>
+      </label>
     </div>
-    <p class="hint">App desktop mengabaikan settings IDE; endpoint-nya terkunci di dalam
-    <b>resources/app.asar</b>. Tombol ini mem-patch endpoint itu ke bridge ini di instalasi
-    App milikmu sendiri (file asli di-backup otomatis, Putuskan App memulihkannya).
-    Tutup Antigravity App sebelum mem-patch, lalu buka lagi. <b>Setiap update App menimpa
-    patch ini</b> — klik Hubungkan lagi setelah update. Login tetap akun Google kamu sendiri.</p>
+
+    <div class="field">
+      <div class="field-head">
+        <label for="model">Model Default</label>
+        <span class="meta" id="model-count"></span>
+      </div>
+      <div class="input-wrap has-combo" data-combo-host>
+        <input id="model" type="text" placeholder="nama-model-di-endpoint-kamu" autocomplete="off" list="modelList">
+        <button class="combo-arrow" type="button" tabindex="-1" aria-label="Pilih model">&#9662;</button>
+        <div class="combo-menu"></div>
+      </div>
+    </div>
+
+    <div class="row">
+      <button class="btn" id="btn-test" type="button">Tes Koneksi</button>
+      <button class="btn" id="btn-test-chat" type="button">Tes Chat Nyata</button>
+      <button class="btn" id="btn-save" type="button">Simpan</button>
+    </div>
+
+    <div class="stack">
+      <button class="btn primary" id="btn-connect" type="button">Hubungkan ke Antigravity IDE</button>
+      <button class="btn danger hidden" id="btn-disconnect" type="button">Putuskan</button>
+      <button class="btn ide" id="btn-open-ide" type="button">Buka Antigravity IDE</button>
+      <button class="btn app" id="btn-open-app" type="button">Buka Antigravity App</button>
+    </div>
+
+    <p class="hint">
+      <b>Hubungkan ke Antigravity IDE</b> menyetel <code>jetski.cloudCodeUrl</code> di <code>settings.json</code>
+      sekaligus env User <code>CLOUD_CODE_URL</code> di Windows. Setelah menghubungkan, <b>tutup total semua jendela Antigravity IDE</b>
+      lalu klik <b>Buka Antigravity IDE</b>. Biarkan server ini tetap berjalan selama terhubung.
+    </p>
   </section>
 
-  <section class="card">
-    <h2>Aktivitas Request Terakhir</h2>
-    <div id="req-log" class="log-list"><p class="hint" style="margin:0">Belum ada request chat masuk ke bridge.</p></div>
+  <!-- TAB 2: MAPPING -->
+  <section class="tab-panel" id="panel-mapping">
+    <div class="subcard">
+      <h2>Pemetaan Model per Pilihan Antigravity</h2>
+      <p class="hint">
+        Pilih model endpoint untuk tiap slot dropdown Antigravity. <b>Kosongkan = ikuti model default</b>.
+        Di dropdown Antigravity, model tujuan tampil di depan diikuti nama bawaannya, mis.
+        <code>nama-model (Gemini Neon)</code>. Setelah menyimpan, klik ikon <b>Refresh (&#8635;)</b> di dropdown Model IDE (atau buka ulang IDE).
+      </p>
+      <div id="model-map"><p class="hint">Memuat daftar pilihan Antigravity…</p></div>
+      <div class="row">
+        <button class="btn" id="btn-clear-map" type="button">Kosongkan Semua</button>
+        <button class="btn primary" id="btn-save-map" type="button">Simpan Pemetaan</button>
+      </div>
+    </div>
   </section>
+
+  <!-- TAB 3: APP & LOG -->
+  <section class="tab-panel" id="panel-applog">
+    <div class="subcard">
+      <div class="field-head">
+        <h2>Hubungkan ke Antigravity App (desktop)</h2>
+        <span class="meta" id="st-app">memuat…</span>
+      </div>
+      <div class="field">
+        <label for="appAsarPath">Path app.asar (kosongkan untuk deteksi otomatis)</label>
+        <input id="appAsarPath" type="text" placeholder="mis. C:\Users\kamu\AppData\Local\Programs\Antigravity\resources\app.asar" autocomplete="off">
+      </div>
+      <div class="row">
+        <button class="btn primary" id="btn-app-connect" type="button">Hubungkan ke Antigravity App</button>
+        <button class="btn danger" id="btn-app-disconnect" type="button">Putuskan App</button>
+      </div>
+      <p class="hint">
+        Tutup Antigravity App sebelum mem-patch (backup asli dibuat otomatis sebagai <code>app.asar.ag-bridge-backup</code>).
+        Setiap update App akan menimpa patch ini — klik <b>Hubungkan</b> lagi setelah update.
+      </p>
+    </div>
+
+    <div class="subcard">
+      <h2>Status &amp; Info Sistem</h2>
+      <dl class="status-grid">
+        <dt>Bridge</dt><dd id="st-bridge">memuat…</dd>
+        <dt>Endpoint</dt><dd id="st-endpoint">-</dd>
+        <dt>Model Default</dt><dd id="st-model">-</dd>
+        <dt>API Key</dt><dd id="st-key">-</dd>
+        <dt>Antigravity IDE</dt><dd id="st-ag">memuat…</dd>
+        <dt>Config</dt><dd id="st-config">-</dd>
+      </dl>
+    </div>
+
+    <div class="subcard">
+      <h2>Aktivitas Request Terakhir</h2>
+      <div id="req-log" class="log-list"><p class="hint">Belum ada request chat masuk ke bridge.</p></div>
+    </div>
+  </section>
+
+  <footer class="footer google" id="footer-bar">
+    <span class="dot blue" id="footer-dot"></span>
+    <span id="footer-text">Layanan Google (Terputus)</span>
+  </footer>
 </main>
+
 <script>
 const $ = (id) => document.getElementById(id);
-const msg = (text, ok) => { const m = $("msg"); m.textContent = text; m.className = ok ? "ok" : "err"; };
+const ADMIN_TOKEN = document.querySelector('meta[name="ag-bridge-token"]')?.content || "";
+let availableModels = [];
+let mapRendered = false;
+let savedBaseUrl = "";
+let hasSavedKey = false;
+
+function urlOrigin(v) {
+  try {
+    const cleaned = String(v || "").trim().replace(/\/+$/, "").replace(/\/chat\/completions$/i, "");
+    if (!cleaned) return "";
+    return new URL(cleaned).origin.toLowerCase();
+  } catch {
+    return "";
+  }
+}
+
+function getHostChangeInfo() {
+  const curOrigin = urlOrigin($("baseUrl").value);
+  const oldOrigin = urlOrigin(savedBaseUrl);
+  const changed = Boolean(oldOrigin && curOrigin && oldOrigin !== curOrigin);
+  return { changed, oldOrigin, curOrigin };
+}
+
+function updateHostGuardUi() {
+  const { changed, oldOrigin, curOrigin } = getHostChangeInfo();
+  const hasTypedKey = Boolean($("apiKey").value.trim());
+  const clearChecked = $("clearApiKey").checked;
+  $("clear-key-row").classList.toggle("show", hasSavedKey);
+  const warn = $("host-warn");
+  if (changed && hasSavedKey && !hasTypedKey && !clearChecked) {
+    warn.textContent = `Host tujuan berubah (${oldOrigin} -> ${curOrigin}). Demi keamanan, API key lama tidak dikirim ke host baru — isi API key baru atau centang "Tanpa API key".`;
+    warn.classList.add("show");
+  } else if (changed) {
+    warn.textContent = `Host tujuan baru: ${curOrigin} (sebelumnya ${oldOrigin}).`;
+    warn.classList.add("show");
+  } else {
+    warn.textContent = "";
+    warn.classList.remove("show");
+  }
+}
+
+function confirmHostChange(actionLabel) {
+  const { changed, oldOrigin, curOrigin } = getHostChangeInfo();
+  if (!changed) return true;
+  const hasTypedKey = Boolean($("apiKey").value.trim());
+  const clearChecked = $("clearApiKey").checked;
+  if (hasSavedKey && !hasTypedKey && !clearChecked) {
+    throw new Error(`Host Base URL berubah (${oldOrigin} -> ${curOrigin}). Masukkan API key baru untuk host ini atau centang "Tanpa API key" terlebih dahulu.`);
+  }
+  const keyNote = hasTypedKey
+    ? "API key yang baru kamu isi akan dikirim ke host tujuan ini."
+    : "Tidak ada API key yang akan dikirim ke host tujuan ini.";
+  return window.confirm(
+    `Host tujuan berubah:\n  Lama: ${oldOrigin}\n  Baru: ${curOrigin}\n\n${keyNote}\nLanjutkan ${actionLabel}?`
+  );
+}
+
+$("baseUrl").addEventListener("input", updateHostGuardUi);
+$("apiKey").addEventListener("input", () => {
+  if ($("apiKey").value.trim()) $("clearApiKey").checked = false;
+  updateHostGuardUi();
+});
+$("clearApiKey").addEventListener("change", updateHostGuardUi);
+
+function msg(text, ok) {
+  $("msg-text").textContent = text;
+  $("msg").className = ok ? "ok" : "err";
+}
+$("msg-close").onclick = () => { $("msg").className = ""; };
+
+// Tabs
+document.querySelectorAll(".tab-btn").forEach((btn) => {
+  btn.onclick = () => {
+    document.querySelectorAll(".tab-btn").forEach((b) => b.classList.remove("active"));
+    document.querySelectorAll(".tab-panel").forEach((p) => p.classList.remove("active"));
+    btn.classList.add("active");
+    $("panel-" + btn.dataset.tab).classList.add("active");
+  };
+});
+
+// Toggle API Key visibility
+$("btn-toggle-key").onclick = () => {
+  const inp = $("apiKey");
+  const show = inp.type === "password";
+  inp.type = show ? "text" : "password";
+  $("btn-toggle-key").textContent = show ? "Tutup" : "Lihat";
+};
+
 async function api(path, body) {
-  const r = await fetch(path, body ? { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) } : {});
+  const headers = ADMIN_TOKEN ? { "x-bridge-token": ADMIN_TOKEN } : {};
+  const opts = body !== undefined
+    ? { method: "POST", headers: { ...headers, "content-type": "application/json" }, body: JSON.stringify(body) }
+    : { headers };
+  const r = await fetch(path, opts);
   const j = await r.json().catch(() => ({}));
+  if (r.status === 401 && ADMIN_TOKEN) {
+    const lastReload = Number(sessionStorage.getItem("ag_token_reload") || "0");
+    if (Date.now() - lastReload > 5000) {
+      sessionStorage.setItem("ag_token_reload", String(Date.now()));
+      location.reload();
+    }
+  }
   if (!r.ok) throw new Error(j.error?.message || j.message || ("HTTP " + r.status));
   return j;
 }
+
+// Searchable combobox for Model Default & all Mapping inputs
+function closeAllCombos(except) {
+  document.querySelectorAll(".combo-menu.open").forEach((m) => {
+    if (m !== except) m.classList.remove("open");
+  });
+}
+
+function renderComboMenu(host, filterText) {
+  const menu = host.querySelector(".combo-menu");
+  const input = host.querySelector("input");
+  const q = String(filterText || "").trim().toLowerCase();
+  const matches = availableModels.filter((m) => !q || m.toLowerCase().includes(q)).slice(0, 80);
+  menu.innerHTML = "";
+  if (!availableModels.length) {
+    const empty = document.createElement("div");
+    empty.className = "combo-empty";
+    empty.textContent = "Klik Tes Koneksi untuk memuat daftar model, atau ketik manual.";
+    menu.appendChild(empty);
+    return;
+  }
+  if (!matches.length) {
+    const empty = document.createElement("div");
+    empty.className = "combo-empty";
+    empty.textContent = "Tidak ada model yang cocok.";
+    menu.appendChild(empty);
+    return;
+  }
+  matches.forEach((m) => {
+    const item = document.createElement("button");
+    item.type = "button";
+    item.className = "combo-item" + (input.value.trim() === m ? " selected" : "");
+    item.textContent = m;
+    item.onmousedown = (ev) => {
+      ev.preventDefault();
+      input.value = m;
+      menu.classList.remove("open");
+      updateMappingCount();
+    };
+    menu.appendChild(item);
+  });
+}
+
+function bindCombo(host) {
+  if (!host || host.dataset.bound) return;
+  host.dataset.bound = "1";
+  const input = host.querySelector("input");
+  const arrow = host.querySelector(".combo-arrow");
+  const menu = host.querySelector(".combo-menu");
+  const openMenu = (showAll) => {
+    closeAllCombos(menu);
+    renderComboMenu(host, showAll ? "" : input.value);
+    menu.classList.add("open");
+  };
+  input.addEventListener("focus", () => { if (availableModels.length) openMenu(false); });
+  input.addEventListener("input", () => {
+    if (availableModels.length) openMenu(false);
+    updateMappingCount();
+  });
+  arrow.addEventListener("click", (ev) => {
+    ev.stopPropagation();
+    if (menu.classList.contains("open")) menu.classList.remove("open");
+    else { input.focus(); openMenu(true); }
+  });
+}
+
+document.addEventListener("click", (ev) => {
+  if (!ev.target.closest("[data-combo-host]")) closeAllCombos(null);
+});
+bindCombo(document.querySelector("[data-combo-host]"));
+
+function setModelOptions(models) {
+  availableModels = Array.isArray(models) ? models : [];
+  const list = $("modelList");
+  list.innerHTML = "";
+  availableModels.forEach((m) => {
+    const o = document.createElement("option");
+    o.value = m;
+    list.appendChild(o);
+  });
+  $("model-count").textContent = availableModels.length ? `${availableModels.length} tersedia` : "";
+}
+
 function form() {
   const modelMap = {};
   document.querySelectorAll("#model-map input[data-placeholder]").forEach((i) => {
     const v = i.value.trim();
     if (v) modelMap[i.dataset.placeholder] = v;
   });
-  return { baseUrl: $("baseUrl").value.trim(), apiKey: $("apiKey").value.trim(),
-    defaultModel: $("model").value.trim(), modelMap };
+  return {
+    baseUrl: $("baseUrl").value.trim(),
+    apiKey: $("apiKey").value.trim(),
+    clearApiKey: $("clearApiKey").checked,
+    defaultModel: $("model").value.trim(),
+    modelMap,
+  };
 }
-let mapRendered = false;
+
+function updateMappingCount() {
+  let count = 0;
+  document.querySelectorAll("#model-map input[data-placeholder]").forEach((i) => {
+    if (i.value.trim()) count++;
+  });
+  $("tab-mapping-btn").textContent = count ? `Mapping (${count})` : "Mapping";
+}
+
 function renderModelMap(placeholders, modelMap) {
   const box = $("model-map");
   box.innerHTML = "";
   (placeholders || []).forEach(({ id, name }) => {
-    const row = document.createElement("div"); row.className = "map-row";
+    const row = document.createElement("div");
+    row.className = "map-row";
+    const head = document.createElement("div");
+    head.className = "field-head";
     const label = document.createElement("label");
     label.htmlFor = "map-" + id;
-    label.textContent = name + " ";
-    const span = document.createElement("span"); span.textContent = id;
-    label.appendChild(span);
+    label.textContent = name;
+    const span = document.createElement("span");
+    span.className = "meta mono";
+    span.textContent = id;
+    head.append(label, span);
+
+    const wrap = document.createElement("div");
+    wrap.className = "input-wrap has-combo";
+    wrap.setAttribute("data-combo-host", "");
+
     const input = document.createElement("input");
-    input.id = "map-" + id; input.type = "text"; input.autocomplete = "off";
+    input.id = "map-" + id;
+    input.type = "text";
+    input.autocomplete = "off";
     input.setAttribute("list", "modelList");
     input.dataset.placeholder = id;
     input.placeholder = "Ikuti model default";
     input.value = (modelMap && modelMap[id]) || "";
-    row.append(label, input);
+
+    const arrow = document.createElement("button");
+    arrow.type = "button";
+    arrow.className = "combo-arrow";
+    arrow.tabIndex = -1;
+    arrow.innerHTML = "&#9662;";
+
+    const menu = document.createElement("div");
+    menu.className = "combo-menu";
+
+    wrap.append(input, arrow, menu);
+    row.append(head, wrap);
     box.appendChild(row);
+    bindCombo(wrap);
   });
   mapRendered = true;
+  updateMappingCount();
 }
+
 function renderLogs(items) {
   const box = $("req-log");
-  if (!items || !items.length) {
-    box.innerHTML = '<p class="hint" style="margin:0">Belum ada request chat masuk ke bridge.</p>';
+  const n = items ? items.length : 0;
+  $("tab-applog-btn").textContent = n ? `App & Log (${n})` : "App & Log";
+  if (!n) {
+    box.innerHTML = '<p class="hint">Belum ada request chat masuk ke bridge.</p>';
     return;
   }
   box.innerHTML = "";
-  items.slice(0, 8).forEach((it) => {
+  items.slice(0, 12).forEach((it) => {
     const div = document.createElement("div");
     div.className = "log-item";
     const top = document.createElement("div");
@@ -199,78 +882,141 @@ function renderLogs(items) {
     box.appendChild(div);
   });
 }
+
 async function refresh(fillForm) {
   try {
     const s = await api("/api/status");
-    $("dot-bridge").className = "dot on";
-    $("st-bridge").textContent = "jalan di http://127.0.0.1:" + s.port;
+    if (s.version) $("ver-tag").textContent = `v${s.version} Web`;
+    savedBaseUrl = s.baseUrl || "";
+    hasSavedKey = Boolean(s.hasApiKey);
+    $("st-bridge").textContent = `http://127.0.0.1:${s.port}`;
     $("st-endpoint").textContent = s.baseUrl || "-";
     $("st-model").textContent = s.defaultModel || "(mengikuti Antigravity)";
     $("st-key").textContent = s.hasApiKey ? "tersimpan" : "belum diisi";
+    $("st-config").textContent = s.configFile || "-";
+    $("key-badge").textContent = s.hasApiKey ? "● tersimpan" : "";
+    $("key-badge").className = s.hasApiKey ? "meta saved" : "meta";
+    $("apiKey").placeholder = s.hasApiKey ? "Tersimpan (kosongkan jika tidak ganti)" : "Masukkan API key endpoint kamu";
+    if (!hasSavedKey) $("clearApiKey").checked = false;
+    updateHostGuardUi();
+
     const ag = s.antigravity || {};
+    const app = s.app || {};
+    const anyConnected = Boolean(ag.connected || app.connected);
+    const halfConnected = Boolean(ag.envManaged && !ag.connected && (ag.settingsConnected || ag.envConnected));
+
+    if (anyConnected) {
+      $("hdr-pill").className = "pill on";
+      $("hdr-status").textContent = "Terhubung";
+    } else if (halfConnected) {
+      $("hdr-pill").className = "pill warn";
+      $("hdr-status").textContent = "Setengah";
+    } else {
+      $("hdr-pill").className = "pill off";
+      $("hdr-status").textContent = "Terputus";
+    }
+
+    $("btn-connect").classList.toggle("hidden", Boolean(ag.connected));
+    $("btn-disconnect").classList.toggle("hidden", !ag.connected);
+
     if (!ag.found) {
-      $("dot-ag").className = "dot off";
       $("st-ag").textContent = "settings.json tidak ditemukan";
     } else if (ag.connected) {
-      $("dot-ag").className = "dot on";
-      $("st-ag").textContent = ag.envManaged
-        ? "terhubung (settings.json + CLOUD_CODE_URL)"
-        : "terhubung ke bridge ini";
-    } else if (ag.envManaged && (ag.settingsConnected || ag.envConnected)) {
-      $("dot-ag").className = "dot warn";
+      $("st-ag").textContent = ag.envManaged ? "terhubung (settings.json + CLOUD_CODE_URL)" : "terhubung ke bridge ini";
+    } else if (halfConnected) {
       $("st-ag").textContent = !ag.envConnected
-        ? "setengah terhubung (CLOUD_CODE_URL belum disetel — klik Hubungkan)"
-        : "setengah terhubung (settings.json belum disetel — klik Hubungkan)";
+        ? "setengah terhubung (CLOUD_CODE_URL belum disetel)"
+        : "setengah terhubung (settings.json belum disetel)";
     } else {
-      $("dot-ag").className = "dot off";
       $("st-ag").textContent = "belum terhubung";
     }
-    $("dot-app").className = "dot " + (s.app?.connected ? "on" : "off");
-    $("st-app").textContent = !s.app?.found ? "instalasi App tidak ditemukan"
-      : s.app.connected ? "terhubung ke bridge ini (ter-patch)" : "belum terhubung";
-    if (fillForm) { $("baseUrl").value = s.baseUrl || ""; $("model").value = s.defaultModel || ""; }
-    // Render once so the 5s status refresh never wipes unsaved mapping edits.
+
+    $("st-app").textContent = !app.found
+      ? "App tidak ditemukan"
+      : app.connected ? "● Terhubung (ter-patch)" : "Belum terhubung";
+    $("st-app").className = app.connected ? "meta saved" : "meta";
+
+    const footerBar = $("footer-bar");
+    const footerDot = $("footer-dot");
+    if (anyConnected) {
+      const pulsing = s.activity_ms !== null && s.activity_ms < 15000;
+      footerBar.className = "footer custom";
+      footerDot.className = "dot on" + (pulsing ? " pulse" : "");
+      $("footer-text").textContent = `Layanan Custom · 127.0.0.1:${s.port}`;
+    } else {
+      footerBar.className = "footer google";
+      footerDot.className = "dot blue";
+      $("footer-text").textContent = "Layanan Google (Terputus)";
+    }
+
+    if (fillForm) {
+      $("baseUrl").value = s.baseUrl || "";
+      $("model").value = s.defaultModel || "";
+      updateHostGuardUi();
+    }
     if (!mapRendered && s.placeholders) renderModelMap(s.placeholders, s.modelMap);
     renderLogs(s.recentRequests);
-  } catch (e) {
-    $("dot-bridge").className = "dot off";
+  } catch {
+    $("hdr-pill").className = "pill off";
+    $("hdr-status").textContent = "Offline";
     $("st-bridge").textContent = "tidak merespons";
   }
 }
+
 async function busy(btn, fn) {
   btn.disabled = true;
   try { await fn(); } catch (e) { msg(e.message, false); }
-  btn.disabled = false; refresh(false);
+  btn.disabled = false;
+  refresh(false);
 }
+
 async function saveConfig() {
+  if (!confirmHostChange("menyimpan konfigurasi")) return;
   await api("/api/config", form());
   $("apiKey").value = "";
+  $("clearApiKey").checked = false;
   msg("Tersimpan. Konfigurasi langsung dipakai bridge.", true);
 }
+
 $("btn-save").onclick = (e) => busy(e.target, saveConfig);
 $("btn-save-map").onclick = (e) => busy(e.target, saveConfig);
+$("btn-clear-map").onclick = () => {
+  document.querySelectorAll("#model-map input[data-placeholder]").forEach((i) => { i.value = ""; });
+  updateMappingCount();
+  msg("Semua slot pemetaan dikosongkan. Klik Simpan Pemetaan untuk menerapkan.", true);
+};
 $("btn-test").onclick = (e) => busy(e.target, async () => {
+  if (!confirmHostChange("Tes Koneksi")) return;
   const r = await api("/api/test", form());
-  const list = $("modelList"); list.innerHTML = "";
-  (r.models || []).forEach((m) => { const o = document.createElement("option"); o.value = m; list.appendChild(o); });
-  msg("Koneksi berhasil. " + (r.models?.length ? r.models.length + " model tersedia — klik kolom Model atau kolom pemetaan di bawah untuk memilih (ketik untuk memfilter), lalu Simpan." : "Endpoint merespons."), true);
+  setModelOptions(r.models || []);
+  msg(
+    r.models?.length
+      ? `Koneksi berhasil — ${r.models.length} model tersedia. Klik kolom Model Default atau slot Mapping untuk memilih (bisa ketik filter), lalu Simpan.`
+      : "Koneksi berhasil — endpoint merespons.",
+    true
+  );
 });
 $("btn-test-chat").onclick = (e) => busy(e.target, async () => {
+  if (!confirmHostChange("Tes Chat Nyata")) return;
   const f = form();
-  const r = await api("/api/test-chat", { baseUrl: f.baseUrl, apiKey: f.apiKey, model: f.defaultModel });
+  const r = await api("/api/test-chat", { baseUrl: f.baseUrl, apiKey: f.apiKey, clearApiKey: f.clearApiKey, model: f.defaultModel });
   msg(`Tes chat berhasil (${r.latencyMs}ms)!\nModel: ${r.model}\nBalasan: ${r.reply || "(kosong)"}`, true);
 });
 $("btn-connect").onclick = (e) => busy(e.target, async () => {
   const r = await api("/api/connect", {});
-  msg(r.message + "\nTutup total semua jendela Antigravity IDE, lalu klik 'Buka Antigravity IDE' (atau buka ulang IDE) agar berlaku.", true);
+  msg(r.message + "\nTutup total semua jendela Antigravity IDE, lalu klik 'Buka Antigravity IDE' agar berlaku.", true);
+});
+$("btn-disconnect").onclick = (e) => busy(e.target, async () => {
+  const r = await api("/api/disconnect", {});
+  msg(r.message + "\nTutup total semua jendela Antigravity IDE lalu buka ulang agar kembali ke standar.", true);
 });
 $("btn-open-ide").onclick = (e) => busy(e.target, async () => {
   const r = await api("/api/open-ide", {});
   msg(r.message, true);
 });
-$("btn-disconnect").onclick = (e) => busy(e.target, async () => {
-  const r = await api("/api/disconnect", {});
-  msg(r.message + "\nTutup total semua jendela Antigravity IDE lalu buka ulang agar kembali ke standar.", true);
+$("btn-open-app").onclick = (e) => busy(e.target, async () => {
+  const r = await api("/api/open-app", {});
+  msg(r.message, true);
 });
 $("btn-app-connect").onclick = (e) => busy(e.target, async () => {
   const r = await api("/api/app-connect", { appAsarPath: $("appAsarPath").value.trim() });
@@ -280,6 +1026,7 @@ $("btn-app-disconnect").onclick = (e) => busy(e.target, async () => {
   const r = await api("/api/app-disconnect", { appAsarPath: $("appAsarPath").value.trim() });
   msg(r.message + "\nBuka lagi Antigravity App agar berlaku.", true);
 });
+
 refresh(true);
 setInterval(() => refresh(false), 5000);
 </script>

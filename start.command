@@ -5,7 +5,7 @@ if ! command -v node >/dev/null 2>&1; then
   read -r _
   exit 1
 fi
-echo "AG Bridge berjalan. Browser akan terbuka ke http://127.0.0.1:50999/"
+echo "AGY Bridge berjalan. Browser akan terbuka ke http://127.0.0.1:50999/"
 echo "Jangan tutup jendela ini selama bridge dipakai."
 (sleep 1; open http://127.0.0.1:50999/ 2>/dev/null || xdg-open http://127.0.0.1:50999/ 2>/dev/null) &
 node src/server.js

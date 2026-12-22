@@ -23,15 +23,17 @@ use tokio_stream::wrappers::ReceiverStream;
 use crate::antigravity::{
     antigravity_status, open_antigravity_app, open_antigravity_ide, set_antigravity,
 };
-use crate::app_patch::{app_status, set_antigravity_app};
+use crate::app_patch::{app_status, set_antigravity_app, validate_app_asar_path};
 use crate::config::{
-    clean_api_key, save_config, validate_base_url, validate_model_id, validate_model_map,
-    AppState, PLACEHOLDERS,
+    clean_api_key, constant_time_eq, is_loopback_host, resolve_api_key_for_target, save_config,
+    validate_base_url, validate_model_id, validate_model_map, AppState, PLACEHOLDERS,
 };
 use crate::convert::{gemini_to_openai, openai_chunk_to_gemini, openai_to_gemini};
 
 const BRIDGE_PROJECT: &str = "ag-bridge-project";
 const GOOGLE_CLOUDCODE_BASE: &str = "https://daily-cloudcode-pa.googleapis.com";
+const MAX_API_BODY_BYTES: usize = 256 * 1024;
+const MAX_PROXY_BODY_BYTES: usize = 64 * 1024 * 1024;
 
 const CLOUDCODE_LOCAL_ACTIONS: &[&str] = &[
     "loadCodeAssist",
@@ -53,6 +55,12 @@ pub async fn run_server(state: Arc<AppState>) {
         let cfg = state.cfg.read().unwrap();
         (cfg.host.clone(), cfg.port)
     };
+    if !is_loopback_host(&host) && !state.allow_non_loopback {
+        *state.server_error.write().unwrap() = Some(format!(
+            "Host bind \"{host}\" bukan loopback. Set BRIDGE_ALLOW_NON_LOOPBACK=1 jika benar-benar ingin membuka akses jaringan."
+        ));
+        return;
+    }
     let addr_str = format!("{host}:{port}");
     let addr: SocketAddr = match addr_str.parse() {
         Ok(a) => a,
@@ -66,7 +74,7 @@ pub async fn run_server(state: Arc<AppState>) {
         Ok(l) => l,
         Err(e) => {
             let msg = if e.kind() == std::io::ErrorKind::AddrInUse {
-                format!("Port {port} sudah dipakai — kemungkinan AG Bridge lain sedang berjalan.")
+                format!("Port {port} sudah dipakai — kemungkinan AGY Bridge lain sedang berjalan.")
             } else {
                 format!("Gagal bind {addr}: {e}")
             };
@@ -175,10 +183,108 @@ pub fn public_status_json(state: &AppState) -> Value {
     })
 }
 
-async fn read_body_bytes(req: Request) -> Result<Bytes, String> {
-    axum::body::to_bytes(req.into_body(), 64 * 1024 * 1024)
+pub fn health_status_json() -> Value {
+    json!({
+        "ok": true,
+        "status": "ok",
+        "service": "ag-bridge",
+        "version": crate::config::APP_VERSION,
+    })
+}
+
+fn is_allowed_host_header(headers: &HeaderMap, port: u16, allow_non_loopback: bool) -> bool {
+    if allow_non_loopback {
+        return true;
+    }
+    let Some(h) = headers
+        .get(header::HOST)
+        .and_then(|v| v.to_str().ok())
+        .map(|s| s.trim().to_ascii_lowercase())
+    else {
+        return false;
+    };
+    h == format!("127.0.0.1:{port}") || h == format!("localhost:{port}") || h == format!("[::1]:{port}")
+}
+
+fn is_allowed_origin_and_fetch_site(headers: &HeaderMap, port: u16, allow_non_loopback: bool) -> bool {
+    if let Some(site) = headers
+        .get("sec-fetch-site")
+        .and_then(|v| v.to_str().ok())
+        .map(|s| s.trim().to_ascii_lowercase())
+        .filter(|s| !s.is_empty())
+    {
+        if site != "same-origin" && site != "none" {
+            return false;
+        }
+    }
+    let Some(origin) = headers
+        .get(header::ORIGIN)
+        .and_then(|v| v.to_str().ok())
+        .map(|s| s.trim().to_ascii_lowercase())
+        .filter(|s| !s.is_empty())
+    else {
+        return true;
+    };
+    if allow_non_loopback {
+        if let Some(host) = headers
+            .get(header::HOST)
+            .and_then(|v| v.to_str().ok())
+            .map(|s| s.trim().to_ascii_lowercase())
+            .filter(|s| !s.is_empty())
+        {
+            return origin == format!("http://{host}") || origin == format!("https://{host}");
+        }
+        return false;
+    }
+    origin == format!("http://127.0.0.1:{port}")
+        || origin == format!("http://localhost:{port}")
+        || origin == format!("http://[::1]:{port}")
+}
+
+fn has_valid_admin_token(headers: &HeaderMap, expected: Option<&str>) -> bool {
+    let Some(expected_tok) = expected.filter(|s| !s.is_empty()) else {
+        return false;
+    };
+    let Some(got) = headers
+        .get("x-bridge-token")
+        .and_then(|v| v.to_str().ok())
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+    else {
+        return false;
+    };
+    constant_time_eq(got.as_bytes(), expected_tok.as_bytes())
+}
+
+fn has_json_content_type(headers: &HeaderMap) -> bool {
+    headers
+        .get(header::CONTENT_TYPE)
+        .and_then(|v| v.to_str().ok())
+        .and_then(|s| s.split(';').next())
+        .map(|s| s.trim().eq_ignore_ascii_case("application/json"))
+        .unwrap_or(false)
+}
+
+async fn read_body_bytes_limited(req: Request, max_bytes: usize) -> Result<Bytes, (StatusCode, String)> {
+    axum::body::to_bytes(req.into_body(), max_bytes)
         .await
-        .map_err(|e| format!("gagal membaca body: {e}"))
+        .map_err(|e| {
+            let msg = e.to_string();
+            if msg.to_ascii_lowercase().contains("length limit") {
+                (
+                    StatusCode::PAYLOAD_TOO_LARGE,
+                    format!("Ukuran body melebihi batas ({} KB).", max_bytes / 1024),
+                )
+            } else {
+                (StatusCode::BAD_REQUEST, format!("gagal membaca body: {msg}"))
+            }
+        })
+}
+
+async fn read_body_bytes(req: Request) -> Result<Bytes, String> {
+    read_body_bytes_limited(req, MAX_PROXY_BODY_BYTES)
+        .await
+        .map_err(|(_, msg)| msg)
 }
 
 async fn dispatch(State(state): State<Arc<AppState>>, req: Request) -> Response {
@@ -189,7 +295,7 @@ async fn dispatch(State(state): State<Arc<AppState>>, req: Request) -> Response 
     let qs = uri.query().map(|q| format!("?{q}")).unwrap_or_default();
 
     if path == "/health" || path == "/status" {
-        return json_resp(StatusCode::OK, public_status_json(&state));
+        return json_resp(StatusCode::OK, health_status_json());
     }
     if path == "/" || path == "/ui" {
         return json_resp(
@@ -281,8 +387,8 @@ fn parse_generate_route(path: &str) -> Option<(bool, Option<String>)> {
 fn tier_json() -> Value {
     json!({
         "id": "standard-tier",
-        "name": "Antigravity (AG Bridge)",
-        "description": "Custom endpoint via AG Bridge",
+        "name": "Antigravity (AGY Bridge)",
+        "description": "Custom endpoint via AGY Bridge",
         "isDefault": true,
         "userDefinedCloudaicompanionProject": true,
         "usesGcpTos": true
@@ -325,6 +431,55 @@ async fn fetch_google_cloudcode_json(
     serde_json::from_str::<Value>(&text).ok()
 }
 
+fn resolve_display_target<'a>(
+    cfg: &'a crate::config::Config,
+    id: &str,
+    orig_name: &str,
+) -> Option<&'a str> {
+    cfg.model_map
+        .get(id)
+        .filter(|s| !s.is_empty())
+        .map(String::as_str)
+        .or_else(|| cfg.mapped_for_name(id))
+        .or_else(|| cfg.mapped_for_name(orig_name))
+        .or_else(|| {
+            if cfg.default_model.is_empty() {
+                None
+            } else {
+                Some(cfg.default_model.as_str())
+            }
+        })
+}
+
+fn format_rewritten_display_name(target: &str, orig_name: &str) -> String {
+    let trimmed = orig_name.trim();
+    if trimmed.ends_with(')') {
+        if let Some(open) = trimmed.rfind('(') {
+            let suffix = trimmed[open + 1..trimmed.len() - 1].trim();
+            let base = trimmed[..open].trim();
+            let lower = suffix.to_ascii_lowercase();
+            let is_effort = matches!(
+                lower.as_str(),
+                "low"
+                    | "medium"
+                    | "high"
+                    | "xhigh"
+                    | "extra high"
+                    | "max"
+                    | "low thinking"
+                    | "medium thinking"
+                    | "high thinking"
+                    | "xhigh thinking"
+                    | "max thinking"
+            );
+            if is_effort && !base.is_empty() {
+                return format!("{target} ({base}) ({suffix})");
+            }
+        }
+    }
+    format!("{target} ({trimmed})")
+}
+
 fn rewrite_available_models(mut upstream: Value, cfg: &crate::config::Config) -> Value {
     let reset = (chrono::Utc::now() + chrono::Duration::days(7))
         .to_rfc3339_opts(chrono::SecondsFormat::Millis, true);
@@ -334,27 +489,24 @@ fn rewrite_available_models(mut upstream: Value, cfg: &crate::config::Config) ->
             let Some(obj) = details.as_object_mut() else {
                 continue;
             };
-            let orig_name = obj
-                .get("displayName")
+            let display_key = if obj.contains_key("display_name") && !obj.contains_key("displayName") {
+                "display_name"
+            } else {
+                "displayName"
+            };
+            if let Some(orig_name) = obj
+                .get(display_key)
                 .and_then(Value::as_str)
-                .unwrap_or(model_id.as_str())
-                .to_string();
-            let target = cfg
-                .model_map
-                .get(model_id)
+                .map(str::trim)
                 .filter(|s| !s.is_empty())
-                .map(String::as_str)
-                .or_else(|| cfg.mapped_for_name(model_id))
-                .or_else(|| cfg.mapped_for_name(&orig_name))
-                .or_else(|| {
-                    if cfg.default_model.is_empty() {
-                        None
-                    } else {
-                        Some(cfg.default_model.as_str())
-                    }
-                });
-            if let Some(t) = target {
-                obj.insert("displayName".into(), Value::String(format!("{t} ({orig_name})")));
+                .map(str::to_string)
+            {
+                if let Some(t) = resolve_display_target(cfg, model_id, &orig_name) {
+                    obj.insert(
+                        display_key.into(),
+                        Value::String(format_rewritten_display_name(t, &orig_name)),
+                    );
+                }
             }
             obj.insert("disabled".into(), Value::Bool(false));
             let quota = obj
@@ -368,6 +520,75 @@ fn rewrite_available_models(mut upstream: Value, cfg: &crate::config::Config) ->
             }
         }
     }
+
+    for group_field in ["groupedModels", "grouped_models"] {
+        if let Some(groups) = upstream.get_mut(group_field).and_then(Value::as_object_mut) {
+            for (group_key, group_val) in groups.iter_mut() {
+                let Some(obj) = group_val.as_object_mut() else {
+                    continue;
+                };
+                let display_key = if obj.contains_key("display_name") && !obj.contains_key("displayName") {
+                    "display_name"
+                } else {
+                    "displayName"
+                };
+                let orig_name = obj
+                    .get(display_key)
+                    .and_then(Value::as_str)
+                    .map(str::trim)
+                    .filter(|s| !s.is_empty())
+                    .unwrap_or(group_key.as_str())
+                    .to_string();
+                if let Some(t) = resolve_display_target(cfg, group_key, &orig_name) {
+                    obj.insert(
+                        display_key.into(),
+                        Value::String(format_rewritten_display_name(t, &orig_name)),
+                    );
+                }
+            }
+        }
+    }
+
+    for modes_field in ["modelModes", "model_modes"] {
+        if let Some(modes) = upstream.get_mut(modes_field).and_then(Value::as_array_mut) {
+            for mode in modes.iter_mut() {
+                let Some(obj) = mode.as_object_mut() else {
+                    continue;
+                };
+                let display_key = if obj.contains_key("display_name") && !obj.contains_key("displayName") {
+                    "display_name"
+                } else {
+                    "displayName"
+                };
+                let Some(orig_name) = obj
+                    .get(display_key)
+                    .and_then(Value::as_str)
+                    .map(str::trim)
+                    .filter(|s| !s.is_empty())
+                    .map(str::to_string)
+                else {
+                    continue;
+                };
+                let default_id = obj
+                    .get("defaultModelId")
+                    .or_else(|| obj.get("default_model_id"))
+                    .and_then(Value::as_str)
+                    .unwrap_or("");
+                let mode_id = obj.get("id").and_then(Value::as_str).unwrap_or("");
+                let target = (!default_id.is_empty())
+                    .then(|| resolve_display_target(cfg, default_id, &orig_name))
+                    .flatten()
+                    .or_else(|| resolve_display_target(cfg, mode_id, &orig_name));
+                if let Some(t) = target {
+                    obj.insert(
+                        display_key.into(),
+                        Value::String(format_rewritten_display_name(t, &orig_name)),
+                    );
+                }
+            }
+        }
+    }
+
     upstream
 }
 
@@ -599,7 +820,7 @@ async fn handle_generate(
     if cfg.base_url.is_empty() {
         return json_resp(
             StatusCode::BAD_REQUEST,
-            json!({ "error": { "code": 400, "message": "Base URL belum diatur di AG Bridge.", "status": "FAILED_PRECONDITION" } }),
+            json!({ "error": { "code": 400, "message": "Base URL belum diatur di AGY Bridge.", "status": "FAILED_PRECONDITION" } }),
         );
     }
 
@@ -1169,6 +1390,32 @@ fn extract_test_chat_reply(text: &str) -> String {
 }
 
 async fn handle_api(state: Arc<AppState>, method: Method, path: &str, req: Request) -> Response {
+    if !state.admin_api_enabled {
+        return json_resp(
+            StatusCode::NOT_FOUND,
+            json!({ "error": { "message": "Admin HTTP API dinonaktifkan pada mode ini." } }),
+        );
+    }
+    let port = state.cfg.read().unwrap().port;
+    let headers = req.headers().clone();
+    if !is_allowed_host_header(&headers, port, state.allow_non_loopback) {
+        return json_resp(
+            StatusCode::FORBIDDEN,
+            json!({ "error": { "message": "Host header tidak diizinkan." } }),
+        );
+    }
+    if !is_allowed_origin_and_fetch_site(&headers, port, state.allow_non_loopback) {
+        return json_resp(
+            StatusCode::FORBIDDEN,
+            json!({ "error": { "message": "Request lintas situs ditolak." } }),
+        );
+    }
+    if !has_valid_admin_token(&headers, state.admin_token.as_deref()) {
+        return json_resp(
+            StatusCode::UNAUTHORIZED,
+            json!({ "error": { "message": "Token admin tidak valid atau hilang." } }),
+        );
+    }
     if path == "/api/status" && method == Method::GET {
         return json_resp(StatusCode::OK, public_status_json(&state));
     }
@@ -1178,9 +1425,15 @@ async fn handle_api(state: Arc<AppState>, method: Method, path: &str, req: Reque
             json!({ "error": { "message": "method not allowed" } }),
         );
     }
-    let raw = match read_body_bytes(req).await {
+    if !has_json_content_type(&headers) {
+        return json_resp(
+            StatusCode::UNSUPPORTED_MEDIA_TYPE,
+            json!({ "error": { "message": "Content-Type harus application/json." } }),
+        );
+    }
+    let raw = match read_body_bytes_limited(req, MAX_API_BODY_BYTES).await {
         Ok(b) => b,
-        Err(_) => return json_resp(StatusCode::BAD_REQUEST, json!({ "error": { "message": "invalid body" } })),
+        Err((st, msg)) => return json_resp(st, json!({ "error": { "message": msg } })),
     };
     let body: Value = if raw.is_empty() {
         json!({})
@@ -1198,6 +1451,19 @@ async fn handle_api(state: Arc<AppState>, method: Method, path: &str, req: Reque
                 Ok(u) => u,
                 Err(e) => return json_resp(StatusCode::BAD_REQUEST, json!({ "error": { "message": e } })),
             };
+            let current = state.cfg.read().unwrap().clone();
+            let provided_key = body.get("apiKey").and_then(Value::as_str).unwrap_or("");
+            let clear_key = body.get("clearApiKey").and_then(Value::as_bool).unwrap_or(false);
+            let api_key = match resolve_api_key_for_target(
+                &base_url,
+                provided_key,
+                clear_key,
+                &current.base_url,
+                &current.api_key,
+            ) {
+                Ok(k) => k,
+                Err(e) => return json_resp(StatusCode::BAD_REQUEST, json!({ "error": { "message": e } })),
+            };
             let default_model = body
                 .get("defaultModel")
                 .and_then(Value::as_str)
@@ -1209,7 +1475,6 @@ async fn handle_api(state: Arc<AppState>, method: Method, path: &str, req: Reque
                     return json_resp(StatusCode::BAD_REQUEST, json!({ "error": { "message": e } }));
                 }
             }
-            let current = state.cfg.read().unwrap().clone();
             let model_map = if let Some(mm) = body.get("modelMap") {
                 if let Some(obj) = mm.as_object() {
                     let mut map = BTreeMap::new();
@@ -1228,12 +1493,6 @@ async fn handle_api(state: Arc<AppState>, method: Method, path: &str, req: Reque
             } else {
                 current.model_map.clone()
             };
-            let api_key = body
-                .get("apiKey")
-                .and_then(Value::as_str)
-                .map(clean_api_key)
-                .filter(|s| !s.is_empty())
-                .unwrap_or(current.api_key);
             let next = crate::config::Config {
                 host: "127.0.0.1".to_string(),
                 port: current.port,
@@ -1251,17 +1510,28 @@ async fn handle_api(state: Arc<AppState>, method: Method, path: &str, req: Reque
         }
         "/api/test" => {
             let cur = state.cfg.read().unwrap().clone();
-            let base = body
+            let base_raw = body
                 .get("baseUrl")
                 .and_then(Value::as_str)
                 .filter(|s| !s.trim().is_empty())
                 .unwrap_or(&cur.base_url);
-            let key = body
-                .get("apiKey")
-                .and_then(Value::as_str)
-                .filter(|s| !s.trim().is_empty())
-                .unwrap_or(&cur.api_key);
-            match fetch_models_from_endpoint(&state.http_client, base, key).await {
+            let base = match validate_base_url(base_raw) {
+                Ok(u) => u,
+                Err(e) => return json_resp(StatusCode::BAD_REQUEST, json!({ "error": { "message": e } })),
+            };
+            let provided_key = body.get("apiKey").and_then(Value::as_str).unwrap_or("");
+            let clear_key = body.get("clearApiKey").and_then(Value::as_bool).unwrap_or(false);
+            let key = match resolve_api_key_for_target(
+                &base,
+                provided_key,
+                clear_key,
+                &cur.base_url,
+                &cur.api_key,
+            ) {
+                Ok(k) => k,
+                Err(e) => return json_resp(StatusCode::BAD_REQUEST, json!({ "error": { "message": e } })),
+            };
+            match fetch_models_from_endpoint(&state.http_client, &base, &key).await {
                 Ok(models) => json_resp(StatusCode::OK, json!({ "ok": true, "models": models })),
                 Err(e) => {
                     let st = if e.contains("Base URL tidak valid") {
@@ -1275,16 +1545,27 @@ async fn handle_api(state: Arc<AppState>, method: Method, path: &str, req: Reque
         }
         "/api/test-chat" => {
             let cur = state.cfg.read().unwrap().clone();
-            let base = body
+            let base_raw = body
                 .get("baseUrl")
                 .and_then(Value::as_str)
                 .filter(|s| !s.trim().is_empty())
                 .unwrap_or(&cur.base_url);
-            let key = body
-                .get("apiKey")
-                .and_then(Value::as_str)
-                .filter(|s| !s.trim().is_empty())
-                .unwrap_or(&cur.api_key);
+            let base = match validate_base_url(base_raw) {
+                Ok(u) => u,
+                Err(e) => return json_resp(StatusCode::BAD_REQUEST, json!({ "error": { "message": e } })),
+            };
+            let provided_key = body.get("apiKey").and_then(Value::as_str).unwrap_or("");
+            let clear_key = body.get("clearApiKey").and_then(Value::as_bool).unwrap_or(false);
+            let key = match resolve_api_key_for_target(
+                &base,
+                provided_key,
+                clear_key,
+                &cur.base_url,
+                &cur.api_key,
+            ) {
+                Ok(k) => k,
+                Err(e) => return json_resp(StatusCode::BAD_REQUEST, json!({ "error": { "message": e } })),
+            };
             let model = body
                 .get("model")
                 .or_else(|| body.get("defaultModel"))
@@ -1300,7 +1581,7 @@ async fn handle_api(state: Arc<AppState>, method: Method, path: &str, req: Reque
                     }
                 })
                 .unwrap_or_default();
-            match test_chat_endpoint(&state.http_client, base, key, &model).await {
+            match test_chat_endpoint(&state.http_client, &base, &key, &model).await {
                 Ok((reply, latency_ms)) => json_resp(
                     StatusCode::OK,
                     json!({ "ok": true, "model": model, "reply": reply, "latencyMs": latency_ms }),
@@ -1356,6 +1637,11 @@ async fn handle_api(state: Arc<AppState>, method: Method, path: &str, req: Reque
                 .and_then(Value::as_str)
                 .map(str::trim)
                 .filter(|s| !s.is_empty());
+            if let Some(m) = manual {
+                if let Err(e) = validate_app_asar_path(m) {
+                    return json_resp(StatusCode::BAD_REQUEST, json!({ "error": { "message": e } }));
+                }
+            }
             let r = set_antigravity_app(port, connect, manual);
             if !r.found {
                 return json_resp(
@@ -1397,6 +1683,8 @@ mod tests {
         let mut cfg = crate::config::Config::default();
         cfg.default_model = "dkey/default-model".into();
         cfg.model_map
+            .insert("MODEL_PLACEHOLDER_M408".into(), "flaks/subq-savant-1.4".into());
+        cfg.model_map
             .insert("MODEL_PLACEHOLDER_M421".into(), "dkey/opus-target".into());
         let google_resp = json!({
             "models": {
@@ -1408,25 +1696,62 @@ mod tests {
                 "claude-opus-5-5-medium": {
                     "displayName": "Claude Opus 5.5 (Medium)",
                     "quotaInfo": { "remainingFraction": 0.2 }
+                },
+                "gemini-4-carbon-medium": {
+                    "displayName": "Gemini Carbon (Medium)"
+                },
+                "tab_jump_flash_lite_preview": {
+                    "model": "MODEL_PLACEHOLDER_M28"
                 }
             },
             "defaultAgentModelId": "gemini-4-neon-xhigh",
             "agentModelSorts": [{ "displayName": "Recommended", "groups": [{ "modelIds": ["gemini-4-neon-xhigh", "claude-opus-5-5-medium"] }] }],
-            "groupedModels": { "gemini-4-neon": { "displayName": "Gemini Neon" } }
+            "groupedModels": {
+                "gemini-4-neon": {
+                    "displayName": "Gemini Neon",
+                    "supportedThinkingLevels": [{ "thinkingSuffix": "xhigh", "thinkingDisplayName": "Extra High" }]
+                },
+                "gemini-4-carbon": {
+                    "displayName": "Gemini Carbon"
+                },
+                "claude-opus-5-5": {
+                    "displayName": "Claude Opus 5.5"
+                }
+            }
         });
         let out = rewrite_available_models(google_resp, &cfg);
         assert_eq!(
             out["models"]["gemini-4-neon-xhigh"]["displayName"],
-            "dkey/default-model (Gemini Neon (XHigh))"
+            "flaks/subq-savant-1.4 (Gemini Neon) (XHigh)"
         );
         assert_eq!(out["models"]["gemini-4-neon-xhigh"]["disabled"], false);
         assert_eq!(out["models"]["gemini-4-neon-xhigh"]["quotaInfo"]["remainingFraction"], 1);
         assert_eq!(
             out["models"]["claude-opus-5-5-medium"]["displayName"],
-            "dkey/opus-target (Claude Opus 5.5 (Medium))"
+            "dkey/opus-target (Claude Opus 5.5) (Medium)"
         );
+        assert_eq!(
+            out["models"]["gemini-4-carbon-medium"]["displayName"],
+            "dkey/default-model (Gemini Carbon) (Medium)"
+        );
+        assert!(out["models"]["tab_jump_flash_lite_preview"].get("displayName").is_none());
         assert_eq!(out["agentModelSorts"][0]["displayName"], "Recommended");
-        assert_eq!(out["groupedModels"]["gemini-4-neon"]["displayName"], "Gemini Neon");
+        assert_eq!(
+            out["groupedModels"]["gemini-4-neon"]["displayName"],
+            "flaks/subq-savant-1.4 (Gemini Neon)"
+        );
+        assert_eq!(
+            out["groupedModels"]["gemini-4-neon"]["supportedThinkingLevels"][0]["thinkingSuffix"],
+            "xhigh"
+        );
+        assert_eq!(
+            out["groupedModels"]["gemini-4-carbon"]["displayName"],
+            "dkey/default-model (Gemini Carbon)"
+        );
+        assert_eq!(
+            out["groupedModels"]["claude-opus-5-5"]["displayName"],
+            "dkey/opus-target (Claude Opus 5.5)"
+        );
     }
 
     #[tokio::test]

@@ -1,7 +1,7 @@
 {
   "name": "ag-bridge",
-  "version": "0.1.0",
-  "description": "Clean-room Antigravity bridge: Gemini/CloudCode <-> any OpenAI-compatible endpoint with your own API key",
+  "version": "0.1.2",
+  "description": "Clean-room AGY Bridge: Gemini/CloudCode <-> any OpenAI-compatible endpoint with your own API key",
   "type": "module",
   "bin": {
     "ag-bridge": "src/server.js"

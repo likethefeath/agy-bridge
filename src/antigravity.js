@@ -254,6 +254,25 @@ export function ideExeCandidates(env = process.env, home = os.homedir(), platfor
   return ["/usr/bin/antigravity-ide", "/usr/bin/antigravity"];
 }
 
+export function appExeCandidates(env = process.env, home = os.homedir(), platform = process.platform) {
+  if (env.BRIDGE_ANTIGRAVITY_APP_EXE) {
+    return env.BRIDGE_ANTIGRAVITY_APP_EXE.split(path.delimiter).filter(Boolean);
+  }
+  if (platform === "win32") {
+    const local = env.LOCALAPPDATA || path.join(home, "AppData", "Local");
+    const pf = env.ProgramFiles || "C:\\Program Files";
+    return [
+      path.join(local, "Programs", "Antigravity", "Antigravity.exe"),
+      path.join(local, "Programs", "antigravity", "Antigravity.exe"),
+      path.join(pf, "Antigravity", "Antigravity.exe"),
+    ];
+  }
+  if (platform === "darwin") {
+    return ["/Applications/Antigravity.app/Contents/MacOS/Electron"];
+  }
+  return ["/usr/bin/antigravity", "/opt/Antigravity/antigravity"];
+}
+
 export function openAntigravityIde(port, opts = {}) {
   const url = `http://127.0.0.1:${port}`;
   const exe = ideExeCandidates(opts.env, opts.home, opts.platform).find((p) => fs.existsSync(p));
@@ -261,16 +280,45 @@ export function openAntigravityIde(port, opts = {}) {
     return { ok: false, message: "Antigravity IDE.exe tidak ditemukan di lokasi standar." };
   }
   if (opts.dryRun) return { ok: true, exe, url };
+  const connected = antigravityStatus(port, opts).connected;
+  const childEnv = { ...process.env, ...(opts.env || {}) };
+  if (connected) childEnv[ENV_VAR_NAME] = url;
+  else delete childEnv[ENV_VAR_NAME];
   try {
     const child = spawn(exe, [], {
       detached: true,
       stdio: "ignore",
       windowsHide: false,
-      env: { ...process.env, ...(opts.env || {}), [ENV_VAR_NAME]: url },
+      env: childEnv,
     });
     child.on("error", () => {});
     child.unref();
-    return { ok: true, exe, url, message: `Antigravity IDE dibuka dengan ${ENV_VAR_NAME}=${url}. (Kalau jendela IDE lama masih terbuka, tutup semua dulu lalu klik lagi tombol ini.)` };
+    const message = connected
+      ? `Antigravity IDE dibuka (${ENV_VAR_NAME}=${url}). Kalau jendela lama masih buka, tutup dulu semua lalu buka ulang.`
+      : "Antigravity IDE dibuka (mode standar Google — belum terhubung ke bridge).";
+    return { ok: true, exe, url, connected, message };
+  } catch (e) {
+    return { ok: false, message: `Gagal membuka ${exe}: ${e.message}` };
+  }
+}
+
+export function openAntigravityApp(port, opts = {}) {
+  const url = `http://127.0.0.1:${port}`;
+  const exe = appExeCandidates(opts.env, opts.home, opts.platform).find((p) => fs.existsSync(p));
+  if (!exe) {
+    return { ok: false, message: "Antigravity App tidak ditemukan di lokasi standar." };
+  }
+  if (opts.dryRun) return { ok: true, exe, url };
+  try {
+    const child = spawn(exe, [], {
+      detached: true,
+      stdio: "ignore",
+      windowsHide: false,
+      env: { ...process.env, ...(opts.env || {}) },
+    });
+    child.on("error", () => {});
+    child.unref();
+    return { ok: true, exe, url, message: "Antigravity App dibuka." };
   } catch (e) {
     return { ok: false, message: `Gagal membuka ${exe}: ${e.message}` };
   }
